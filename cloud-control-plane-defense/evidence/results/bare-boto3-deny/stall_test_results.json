@@ -1,0 +1,27 @@
+[
+  {
+    "trial": 1,
+    "user": "stall-64762873",
+    "deny_effective_s": 5.082
+  },
+  {
+    "trial": 2,
+    "user": "stall-61b89769",
+    "deny_effective_s": 5.079
+  },
+  {
+    "trial": 3,
+    "user": "stall-8f9afdae",
+    "deny_effective_s": 5.036
+  },
+  {
+    "trial": 4,
+    "user": "stall-3fe983e8",
+    "deny_effective_s": 5.084
+  },
+  {
+    "trial": 5,
+    "user": "stall-53d7c18a",
+    "deny_effective_s": 5.079
+  }
+]

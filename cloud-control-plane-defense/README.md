@@ -15,6 +15,8 @@ The project combines event-driven detection, IAM-focused SOAR response, replay-r
 
 **Cost boundary:** The project is designed and exercised against LocalStack. The intended execution workflow does not require paid AWS resources. Results reported here are LocalStack results unless explicitly stated otherwise.
 
+**Pro entitlement:** The LocalStack containers report edition `pro` because the account is on LocalStack's free 30-day Trial subscription (Billing page, 30 Nov 2026: Trial plan, no stored payment methods, no invoices; trial expiry reported by the containers as 2026-12-17). The auth token is stored only in a gitignored `.env` file on the EC2 host and is not in git history. CI has no `LOCALSTACK_AUTH_TOKEN` secret, so the "Fresh LocalStack Terraform Plan and OPA Gate" job is skipped (Policy as Code run #91, commit 8091467). Enforcement behaviour reported in this repository, for example IAM explicit-deny timing, was measured on this trial entitlement.
+
 ## Architecture and components
 
 | Path | Responsibility |

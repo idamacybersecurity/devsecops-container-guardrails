@@ -1,0 +1,16 @@
+{
+  "scenario": "3 IAM UpdateAssumeRolePolicy trust manipulation",
+  "attack": "iam:UpdateAssumeRolePolicy",
+  "attacker": "arn:aws:iam::000000000000:user/ccpd-sc3-attacker-f7da57b3f6",
+  "target_role": "ccpd-sc3-target-f7da57b3f6",
+  "operator_actions": [],
+  "watcher_action": null,
+  "verified": false,
+  "cleanup_problems": [],
+  "git_sha": "d75b9e89e594f6957831904f6f361d1bed8ba0ec",
+  "target_role_arn": "arn:aws:iam::000000000000:role/ccpd-sc3-target-f7da57b3f6",
+  "attack_call": "SUCCEEDED",
+  "attack_call_duration_s": 0.105,
+  "malicious_trust_policy_verified": true,
+  "evidence_directory": "/tmp/ccpd-sc3-ciln5zeu"
+}

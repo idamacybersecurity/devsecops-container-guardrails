@@ -13,7 +13,9 @@ Enterprise-style DevSecOps pipeline for a containerized Python application (API 
 ## Status
 
 - Phase 1: complete
-- Phase 2: preparation (see `docs/architecture.md`)
+- Phase 2: technical hardening and local validation complete; final
+  GitHub Actions verification and submission sign-off pending. See
+  `cloud-control-plane-defense/docs/Zero-Trust-Cloud-Control-Plane-Defense-Report.md`.
 
 ## Known limitations
 

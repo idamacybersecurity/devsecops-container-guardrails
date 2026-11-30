@@ -1,0 +1,288 @@
+{
+  "checks": [
+    {
+      "check": "configured endpoint is the required LocalStack loopback endpoint",
+      "detail": "http://127.0.0.1:4566",
+      "passed": true
+    },
+    {
+      "check": "configured account is the LocalStack test account",
+      "detail": "000000000000",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer resolves to expected account role ARN",
+      "detail": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer has no pre-existing session-revocation policy",
+      "detail": "['cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer has no pre-existing quarantine DenyAll policy",
+      "detail": "['cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd resolves to expected account role ARN",
+      "detail": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd has no pre-existing session-revocation policy",
+      "detail": "['cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd has no pre-existing quarantine DenyAll policy",
+      "detail": "['cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "developer assume-CICD policy exists in baseline",
+      "detail": "['cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "CICD assume-production policy exists in baseline",
+      "detail": "['cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "break-glass principal is excluded from requested role chain",
+      "detail": "['arn:aws:iam::000000000000:role/cloud-control-plane-defense-break-glass']",
+      "passed": true
+    },
+    {
+      "check": "configured break-glass role cloud-control-plane-defense-break-glass is absent before demo",
+      "detail": "NoSuchEntity; no resource exists to mutate",
+      "passed": true
+    },
+    {
+      "check": "target baseline has one active and one inactive key",
+      "detail": "{'LKIAQAAAAAAAASZCAB3R': 'Inactive', 'LKIAQAAAAAAAFP4ND4O5': 'Active'}",
+      "passed": true
+    },
+    {
+      "check": "target baseline contains only its disposable baseline policy",
+      "detail": "['CCPDBaselinePolicy']",
+      "passed": true
+    },
+    {
+      "check": "quarantine command exits successfully",
+      "detail": "exit=0",
+      "passed": true
+    },
+    {
+      "check": "quarantine returns independently verified snapshot",
+      "detail": "QUARANTINE_VERIFIED",
+      "passed": true
+    },
+    {
+      "check": "rollback snapshot identifies event and account",
+      "detail": "event/account match",
+      "passed": true
+    },
+    {
+      "check": "both shared roles were included in verified chain revocation",
+      "detail": "['cloud-control-plane-defense-cicd', 'cloud-control-plane-defense-developer']",
+      "passed": true
+    },
+    {
+      "check": "quarantine deactivated both target access keys",
+      "detail": "{'LKIAQAAAAAAAASZCAB3R': 'Inactive', 'LKIAQAAAAAAAFP4ND4O5': 'Inactive'}",
+      "passed": true
+    },
+    {
+      "check": "target has both quarantine policies",
+      "detail": "['AWSRevokeOlderSessions', 'CCPDBaselinePolicy', 'CCPDQuarantineDenyAll']",
+      "passed": true
+    },
+    {
+      "check": "target baseline policy remains unchanged",
+      "detail": "CCPDBaselinePolicy",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer received session-revocation policy",
+      "detail": "['AWSRevokeOlderSessions', 'cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer did not receive target DenyAll policy",
+      "detail": "['AWSRevokeOlderSessions', 'cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer preserved unrelated policy cloud-control-plane-defense-developer-assume-cicd during quarantine",
+      "detail": "cloud-control-plane-defense-developer-assume-cicd",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd received session-revocation policy",
+      "detail": "['AWSRevokeOlderSessions', 'cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd did not receive target DenyAll policy",
+      "detail": "['AWSRevokeOlderSessions', 'cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd preserved unrelated policy cloud-control-plane-defense-cicd-assume-production during quarantine",
+      "detail": "cloud-control-plane-defense-cicd-assume-production",
+      "passed": true
+    },
+    {
+      "check": "break-glass role cloud-control-plane-defense-break-glass remains absent during quarantine",
+      "detail": "absence preserved",
+      "passed": true
+    },
+    {
+      "check": "rollback dry-run exits successfully",
+      "detail": "ROLLBACK_DRY_RUN",
+      "passed": true
+    },
+    {
+      "check": "dry-run reports no mutations",
+      "detail": "False",
+      "passed": true
+    },
+    {
+      "check": "dry-run includes disposable user and both shared roles",
+      "detail": "['arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd', 'arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer', 'arn:aws:iam::000000000000:user/ccpd-rbc-6481bfd0d1e0']",
+      "passed": true
+    },
+    {
+      "check": "dry-run plans removal of both target quarantine policies",
+      "detail": "['AWSRevokeOlderSessions', 'CCPDQuarantineDenyAll']",
+      "passed": true
+    },
+    {
+      "check": "dry-run plans restoration/removal of cloud-control-plane-defense-developer session policy",
+      "detail": "['AWSRevokeOlderSessions']",
+      "passed": true
+    },
+    {
+      "check": "dry-run plans restoration/removal of cloud-control-plane-defense-cicd session policy",
+      "detail": "['AWSRevokeOlderSessions']",
+      "passed": true
+    },
+    {
+      "check": "dry-run plans reactivation of only originally active key",
+      "detail": "[{'access_key_id': 'LKIAQAAAAAAAFP4ND4O5', 'operation': 'reactivate_originally_active_key'}]",
+      "passed": true
+    },
+    {
+      "check": "dry-run leaves target state unchanged",
+      "detail": "target unchanged",
+      "passed": true
+    },
+    {
+      "check": "dry-run leaves both shared role states unchanged",
+      "detail": "shared roles unchanged",
+      "passed": true
+    },
+    {
+      "check": "rollback execution exits successfully",
+      "detail": "exit=0",
+      "passed": true
+    },
+    {
+      "check": "rollback reports verified restoration",
+      "detail": "ROLLBACK_VERIFIED",
+      "passed": true
+    },
+    {
+      "check": "rollback reports verified restoration actions",
+      "detail": "['policy:ccpd-rbc-6481bfd0d1e0:AWSRevokeOlderSessions', 'policy:ccpd-rbc-6481bfd0d1e0:CCPDQuarantineDenyAll', 'access_key:LKIAQAAAAAAAFP4ND4O5', 'policy:cloud-control-plane-defense-developer:AWSRevokeOlderSessions', 'policy:cloud-control-plane-defense-cicd:AWSRevokeOlderSessions']",
+      "passed": true
+    },
+    {
+      "check": "original target access-key states restored",
+      "detail": "{'LKIAQAAAAAAAASZCAB3R': 'Inactive', 'LKIAQAAAAAAAFP4ND4O5': 'Active'}",
+      "passed": true
+    },
+    {
+      "check": "original target inline policies restored exactly",
+      "detail": "['CCPDBaselinePolicy']",
+      "passed": true
+    },
+    {
+      "check": "target quarantine policies removed",
+      "detail": "['CCPDBaselinePolicy']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer restored exactly to its original policy state",
+      "detail": "['cloud-control-plane-defense-developer-assume-cicd']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-developer session-revocation policy removed/restored",
+      "detail": "AWSRevokeOlderSessions",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd restored exactly to its original policy state",
+      "detail": "['cloud-control-plane-defense-cicd-assume-production']",
+      "passed": true
+    },
+    {
+      "check": "cloud-control-plane-defense-cicd session-revocation policy removed/restored",
+      "detail": "AWSRevokeOlderSessions",
+      "passed": true
+    },
+    {
+      "check": "break-glass role cloud-control-plane-defense-break-glass remains absent after rollback",
+      "detail": "absence preserved",
+      "passed": true
+    },
+    {
+      "check": "rollback execution audit record exists",
+      "detail": "successful execution records=1",
+      "passed": true
+    },
+    {
+      "check": "audit records operator and reason",
+      "detail": "{'requested_by': 'phase2-shared-role-rollback-operator', 'reason': 'Phase 2 validation: restore disposable target and shared role-chain policies'}",
+      "passed": true
+    },
+    {
+      "check": "duplicate rollback is refused as already completed",
+      "detail": "{'audit_file': '/tmp/ccpd-shared-role-rollback-s19s3bc3/rollback-audit.jsonl', 'audit_recorded': True, 'error_type': 'ValueError', 'mutations_performed': False, 'reason': 'event_already_rollback_verified', 'status': 'ROLLBACK_REJECTED'}",
+      "passed": true
+    },
+    {
+      "check": "duplicate attempt leaves target unchanged",
+      "detail": "target remains restored",
+      "passed": true
+    },
+    {
+      "check": "duplicate attempt leaves shared roles unchanged",
+      "detail": "shared roles remain restored",
+      "passed": true
+    },
+    {
+      "check": "audit contains dry-run and verified execution",
+      "detail": "['ROLLBACK_DRY_RUN', 'ROLLBACK_VERIFIED']",
+      "passed": true
+    }
+  ],
+  "cleanup_verified": true,
+  "disposable_principal": "arn:aws:iam::000000000000:user/ccpd-rbc-6481bfd0d1e0",
+  "endpoint": "http://127.0.0.1:4566",
+  "event_id": "phase2-shared-role-rollback-6481bfd0d1e04c44bd2a5f5f05e198a6",
+  "failed": 0,
+  "failure": null,
+  "passed": 54,
+  "recorded_at": "2026-11-30T07:03:43.629172+00:00",
+  "recovery_result": null,
+  "rollback_verified": true,
+  "shared_role_arns": {
+    "cloud-control-plane-defense-cicd": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd",
+    "cloud-control-plane-defense-developer": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"
+  }
+}

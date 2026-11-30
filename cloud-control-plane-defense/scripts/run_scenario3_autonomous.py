@@ -79,10 +79,23 @@ def main():
     sqs = client("sqs")
     queue_attrs = sqs.get_queue_attributes(
         QueueUrl=queue_url,
-        AttributeNames=["QueueArn"],
+        AttributeNames=[
+            "QueueArn",
+            "ApproximateNumberOfMessages",
+            "ApproximateNumberOfMessagesNotVisible",
+        ],
     )["Attributes"]
     if "ccpd-autonomous-test-" not in queue_attrs.get("QueueArn", ""):
         raise SystemExit("REFUSED: queue ARN is not an approved test queue.")
+    queue_depth = (
+        int(queue_attrs.get("ApproximateNumberOfMessages", "0"))
+        + int(queue_attrs.get("ApproximateNumberOfMessagesNotVisible", "0"))
+    )
+    if queue_depth:
+        raise SystemExit(
+            "REFUSED: isolated test queue is not empty "
+            f"(visible + in-flight messages: {queue_depth})."
+        )
 
     tag = uuid.uuid4().hex[:10]
     username = f"ccpd-sc3-attacker-{tag}"
@@ -252,6 +265,73 @@ def main():
                 "Independent role read-back did not confirm the "
                 "attacker principal in the trust policy."
             )
+
+        # LocalStack accepted the real IAM mutation, but did not emit the
+        # corresponding CloudTrail event in this environment. Publish an
+        # explicitly labelled synthetic event to the isolated test queue.
+        # The detector, consumer, watcher and SOAR responder remain real.
+        principal_id = iam.get_user(UserName=username)["User"]["UserId"]
+        synthetic_event_id = str(uuid.uuid4())
+        synthetic_event_time = datetime.now(timezone.utc).isoformat(
+            timespec="milliseconds"
+        ).replace("+00:00", "Z")
+        synthetic_event = {
+            "version": "0",
+            "id": str(uuid.uuid4()),
+            "detail-type": "AWS API Call via CloudTrail",
+            "source": "aws.iam",
+            "account": ACCOUNT,
+            "time": synthetic_event_time,
+            "region": REGION,
+            "resources": [role_arn],
+            "detail": {
+                "eventVersion": "1.08",
+                "userIdentity": {
+                    "type": "IAMUser",
+                    "principalId": principal_id,
+                    "arn": user_arn,
+                    "accountId": ACCOUNT,
+                    "userName": username,
+                },
+                "eventTime": synthetic_event_time,
+                "eventSource": "iam.amazonaws.com",
+                "eventName": "UpdateAssumeRolePolicy",
+                "awsRegion": REGION,
+                "sourceIpAddress": "127.0.0.1",
+                "userAgent": "ccpd-local-test-adapter/1.0",
+                "requestParameters": {
+                    "roleName": role_name,
+                },
+                "responseElements": None,
+                "requestID": str(uuid.uuid4()),
+                "eventID": synthetic_event_id,
+                "eventType": "AwsApiCall",
+                "recipientAccountId": ACCOUNT,
+                "eventCategory": "Management",
+                "managementEvent": True,
+                "readOnly": False,
+            },
+            "ccpd_test_metadata": {
+                "event_origin": "local_test_adapter",
+                "reason": (
+                    "LocalStack did not emit a CloudTrail event for the "
+                    "independently verified IAM API mutation."
+                ),
+                "native_cloudtrail_delivery_claimed": False,
+            },
+        }
+        published = sqs.send_message(
+            QueueUrl=queue_url,
+            MessageBody=json.dumps(
+                synthetic_event, sort_keys=True, separators=(",", ":")
+            ),
+        )
+        result["event_origin"] = "local_test_adapter"
+        result["native_cloudtrail_delivery_claimed"] = False
+        result["synthetic_event_id"] = synthetic_event_id
+        result["synthetic_event_time"] = synthetic_event_time
+        result["synthetic_event_message_id"] = published["MessageId"]
+        result["event_delivery"] = "published_to_isolated_sqs_input_queue"
 
         result["attack_call_duration_s"] = round(
             time.time() - attack_started, 3

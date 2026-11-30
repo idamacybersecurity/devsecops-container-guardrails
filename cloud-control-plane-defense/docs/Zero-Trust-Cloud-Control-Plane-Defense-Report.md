@@ -288,7 +288,12 @@ Recorded test outcomes:
 - KMS drift tests: **5 passed**.
 - Live-collector test module: **3 passed**.
 - Terraform/Rego policy verification: **31 passed**.
-- Rego deny-rule mutation campaign: **14/14 mutants killed; zero survivors**.
+- Rego deny-rule mutation campaign: **14/14 mutants killed; zero survivors**
+  in the latest 30 November 2026 run. The recorded output is
+  `evidence/phase2/gapfill/rego-mutation-20261130T0705Z.txt`.
+  The earlier 26 November run recorded 13/14, with
+  `terraform.rego:101` surviving; that historical output is retained at
+  `evidence/phase2/gapfill/rego-mutation-20261126T163424Z.txt`.
   The harness treats any nonzero Conftest exit as a killed mutant, so this is
   an observed campaign result rather than proof that every mutant failed
   specifically on a policy assertion.
@@ -322,10 +327,19 @@ code coverage or correctness against every AWS service behavior.
 
 Evidence already recorded includes native CloudTrail event JSON for the KMS
 and S3 attacks, detector alert JSON, SOAR execution and independent
-verification, drift snapshots, the ten-run benchmark JSON, and the
-StopLogging state-polling alert at
-`evidence/transcripts/stoplogging-state-alert.json`. The corresponding monitor
-is `scripts/stoplogging_state_detector.py`.
+verification, drift snapshots, native and SOAR-only benchmark records,
+Rego mutation results, shared-role rollback evidence, detached Ed25519
+signature verification, and autonomous scenario results. Additional
+Phase 2 evidence includes:
+
+- `evidence/phase2/gapfill/rego-mutation-20261130T0705Z.txt`
+- `evidence/phase2/gapfill/rollback-shared-role-live-20261130T070343Z.json`
+- `evidence/phase2/gapfill/ed25519-detached-verification-20261130T073521Z.json`
+- `evidence/results/autonomous/sc3-8ad40fe994-20261130T074832Z.json`
+
+The StopLogging state-polling alert is retained at
+`evidence/transcripts/stoplogging-state-alert.json`. The corresponding
+monitor is `scripts/stoplogging_state_detector.py`.
 
 The StopLogging exercise also verified restoration of the disposable trail and
 confirmed that the main audit trail remained enabled. A screenshot for the StopLogging state-transition exercise has not been
@@ -350,9 +364,9 @@ proof.
 
 ---
 
-## 9. Phase 2 — Harden, Prove and Extend
+## Appendix A. Phase 2 — Harden, Prove and Extend
 
-### 9.1 Scope and execution boundary
+### A.1 Scope and execution boundary
 
 Phase 2 extends the existing zero-cost LocalStack-based cloud control-plane
 defense implementation. Experiments use the existing host, open-source
@@ -363,7 +377,7 @@ Previously submitted Phase 2 items 1–5 remain part of the project evidence.
 This section records the additional hardening, adversarial validation,
 performance investigation, and evidence gathered during the subsequent work.
 
-### 9.2 Autonomous attack and containment validation
+### A.2 Autonomous attack and containment validation
 
 The Phase 2 evidence includes autonomous scenario executions covering
 cross-principal IAM activity, CloudTrail defense evasion, unauthorized IAM
@@ -385,7 +399,7 @@ enumeration, and slow-and-low secrets enumeration. Synthetic event tests and
 native service-event delivery are distinguished in the underlying evidence;
 they must not be treated as equivalent.
 
-### 9.3 Session-aware containment and recovery
+### A.3 Session-aware containment and recovery
 
 The Phase 2 implementation extends IAM containment and recovery handling
 with session-aware quarantine and rollback support.
@@ -404,7 +418,23 @@ interpreted against the recorded LocalStack tests and independent readbacks.
 LocalStack acceptance or readback of an IAM policy does not establish that an
 already-issued STS session token would be invalidated in live AWS.
 
-### 9.4 Drift detection and integrity protection
+A separate shared-role rollback demonstration was executed on 30 November
+2026. The 54-check run exercised a disposable target IAM user and the shared
+developer and CICD roles. It verified that temporary
+`AWSRevokeOlderSessions` policies were applied to both shared roles, that
+the target's DenyAll policy was not attached to those roles, and that their
+original inline policies were restored exactly during rollback. It also
+verified target-user quarantine, dry-run non-mutation, restoration of the
+target's original key and policy state, audit recording, duplicate-rollback
+rejection, and disposable-user cleanup.
+
+The durable result is
+`evidence/phase2/gapfill/rollback-shared-role-live-20261130T070343Z.json`.
+The run passed 54 checks with zero failures. The configured break-glass role
+was absent before and after this test; this result must not be interpreted
+as a test of protecting an existing break-glass role.
+
+### A.4 Drift detection and integrity protection
 
 Phase 2 extends drift coverage beyond the original public-ingress and IAM
 trust-policy demonstrations. The evidence set includes additional IAM,
@@ -420,7 +450,17 @@ workflow was tested. The current trust boundary and its limitations are
 documented in the Baseline integrity qualification and Security boundaries
 sections above.
 
-### 9.5 Terraform and policy-as-code validation
+The actual approved baseline signature was independently verified on EC2.
+The baseline, detached signature, and allowed signers file were present with
+mode `0600`, and the signature validated for the configured signer identity
+and namespace. The baseline schema version was 1. Seven focused signature
+tests passed, including acceptance of the valid signature and rejection of
+tampered baseline content and untrusted signing keys.
+
+Verification evidence:
+`evidence/phase2/gapfill/ed25519-detached-verification-20261130T073521Z.json`.
+
+### A.5 Terraform and policy-as-code validation
 
 Terraform plans, policy validation artifacts, and regression outputs are
 retained with the Phase 2 evidence. The policy gate is intended to reject
@@ -431,52 +471,134 @@ required negative case has passed. Claims about individual Rego rules,
 Terraform plan rejection, and pull-request execution must be supported by
 the corresponding recorded test output.
 
-### 9.6 Native event-to-containment performance
+### A.6 SOAR evidence preservation and autonomous trust-policy attack
 
-The isolated native-event benchmark is reported separately from the earlier
-SOAR-only execution benchmark.
+The SOAR benchmark evidence writer was hardened to write JSON evidence
+atomically. It creates temporary files in the destination directory,
+restricts evidence permissions to `0600`, flushes and synchronizes the file,
+atomically replaces the destination, and synchronizes the parent directory.
+Serialization failures preserve existing evidence and clean up temporary
+files.
 
-The latest boundary-aligned native-event benchmark supersedes the earlier
-ten-run measurement below as the current performance result.
+The ten-run SOAR benchmark now persists its initial state, each completed
+run, and its final report. It also records interrupted runs and explicit
+requested, attempted, completed, passed, failed, interrupted, and not-started
+counters. A preflight-only mode validates configuration without executing
+containment runs. Eight focused tests passed across the atomic evidence
+writer and benchmark reporting modules. The preflight-only check also passed
+with evidence permissions set to `0600`. This implementation validation did
+not require rerunning the historical ten-run performance benchmark.
 
-| Measurement | Latest result |
+Relevant implementation and tests:
+`soar/benchmark_evidence.py`,
+`scripts/benchmark_soar_10_runs.py`,
+`tests/test_benchmark_evidence.py`, and
+`tests/test_soar_benchmark_reporting.py`.
+
+On 30 November 2026, a live LocalStack scenario exercised an actual
+`iam:UpdateAssumeRolePolicy` mutation against a disposable target role.
+Independent IAM readback confirmed the malicious trust policy. The
+explicitly labelled local test adapter then supplied a CloudTrail-shaped
+event to an isolated SQS input queue, exercising the detector, watcher,
+and SOAR containment path.
+
+The pipeline detected the event as HIGH-severity
+`iam_privilege_escalation` and reached `QUARANTINE_VERIFIED`. Independent
+readback verified the explicit DenyAll policy, session-revocation policy,
+and inactive access keys. The original access key was rejected. Measured
+event-time-to-verified containment was 0.823 seconds; call-to-verified
+containment was 0.984 seconds. Cleanup completed without reported problems.
+
+The durable result is
+`evidence/results/autonomous/sc3-8ad40fe994-20261130T074832Z.json`.
+The event ID was
+`6e477478-e338-4868-893c-99d3d34c76a9`.
+
+**Important qualification:** LocalStack did not emit a native CloudTrail
+event for this IAM API operation. The scenario used an explicitly labelled
+local test adapter and set `native_cloudtrail_delivery_claimed` to false.
+This demonstrates the real IAM mutation and the downstream detection and
+containment pipeline, but it does not prove native CloudTrail event delivery
+or production AWS event attribution.
+
+
+### A.7 Native event-to-containment performance
+
+The native-event benchmark is reported separately from the SOAR-only
+execution benchmark. Two latest ten-run measurements from 30 November 2026
+are presented below: an ordinary unaligned run and a controlled
+boundary-aligned comparison.
+
+#### Latest unaligned run — representative measurement
+
+| Measurement | Result |
 |---|---:|
 | Benchmark runs | 10 |
 | Independently verified quarantines | 10/10 |
-| End-to-end results under 1 second | 10/10 |
-| Median event-time-to-verified | 0.458 seconds |
-| P90 event-time-to-verified | 0.503 seconds |
-| Maximum event-time-to-verified | 0.564 seconds |
-| Authentication-denial checks | 10/10 |
-| Mean authentication-denial time | 4.650 seconds |
-| Maximum authentication-denial time | 4.770 seconds |
+| Event-time-to-verified under 1 second | 6/10 |
+| Median event-time-to-verified | 0.918 s |
+| P90 event-time-to-verified | 1.253 s |
+| Maximum event-time-to-verified | 1.349 s |
+| Median call-to-verified | 0.504 s |
+| Maximum call-to-verified | 0.690 s |
+| Authorization denied | 10/10 |
+| Mean authorization-denial time | 5.128 s |
+| Maximum authorization-denial time | 5.181 s |
+| Credential authentication denied | 0/10 |
 
-Authentication-denial timing is a separate measurement and is not included
-in event-time-to-verified containment latency. The native benchmark evidence
-is retained at
-`evidence/results/native-eventtime/9e9fc60-dirty-native-boundary-aligned-20261127-20261127T061208Z.json`.
+Evidence:
+`evidence/runtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
 
-An earlier ten-run native benchmark recorded 9/10 results under one second,
-with a median of 0.467 seconds, P90 of 0.553 seconds, and a maximum of
-18.167 seconds. That historical outlier was not conclusively explained.
-The newer boundary-aligned run achieved 10/10 under one second; it does not
-retroactively establish the cause of the earlier outlier.
+#### Latest boundary-aligned run — controlled comparison
 
-The scheduled-versus-manual snapshot experiment identified an association
-between scheduled snapshot activity and long calls in the earlier experiment.
-This is an experimental observation, not proof that snapshot activity caused
-the delay.
+A separate ten-run measurement deliberately used the optional
+`--align-to-second` behavior.
+
+| Measurement | Result |
+|---|---:|
+| Independently verified quarantines | 10/10 |
+| Event-time-to-verified under 1 second | 10/10 |
+| Median event-time-to-verified | 0.439 s |
+| P90 event-time-to-verified | 0.455 s |
+| Maximum event-time-to-verified | 0.505 s |
+| Median call-to-verified | 0.4185 s |
+| Maximum call-to-verified | 0.485 s |
+| Authorization denied | 10/10 |
+| Mean authorization-denial time | 4.626 s |
+| Maximum authorization-denial time | 4.723 s |
+| Credential authentication denied | 0/10 |
+
+Evidence:
+`evidence/runtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
+
+The unaligned result is the representative event-time performance
+measurement. The aligned result is a controlled comparison, not the
+ordinary performance headline. CloudTrail eventTime has whole-second
+precision; scheduling an attack close to a whole-second boundary can make
+the measured event-time-to-verification interval appear artificially
+shorter.
+
+Call-to-verified latency measures from the attack API call to verified
+quarantine and is distinct from event-time-to-verified latency. Both
+measurements are reported to make the timing distinction explicit.
+
+`QUARANTINE_VERIFIED` confirms the quarantine readback checks. Authorization
+denial is a separate check from credential authentication denial. In both
+latest runs, authorization was denied in 10/10 checks, while credential
+authentication was denied in 0/10 checks. The approximately five-second
+authorization-denial delay must not be described as immediate invalidation
+of already-issued credentials or STS sessions. LocalStack policy readback
+and authorization behavior do not establish live AWS STS token invalidation.
 
 The latest ten-run SOAR-only benchmark in Section 6 recorded a mean
 responder execution latency of 0.692625 seconds. It measures a different
-portion of the workflow and must not be presented as the end-to-end
+portion of the workflow and must not be presented as end-to-end
 event-to-verified-quarantine latency.
 
 Detailed methodology, measurements, integrity records, and qualifications
-are documented in
-`evidence/phase2/SECTION_B_FINAL_REPORT.md`.
+are documented in `evidence/phase2/SECTION_B_FINAL_REPORT.md`.
 
-### 9.7 Evidence and remaining limitations
+### A.8 Evidence and remaining limitations
 
 Phase 2 evidence is retained in `evidence/phase2/` and
 `evidence/results/autonomous/`, including benchmark records, autonomous
@@ -485,7 +607,7 @@ integrity artifacts, and supporting probe output.
 
 The following limitations remain material:
 
-- The earlier 18.167-second end-to-end outlier remains unexplained; the later boundary-aligned native benchmark achieved 10/10 under one second.
+- The earlier 18.167-second end-to-end outlier remains unexplained. The latest unaligned run achieved 6/10 event-time-to-verified results under one second; the separate boundary-aligned comparison achieved 10/10, but is not representative of ordinary timing.
 - The snapshot experiment does not establish causation.
 - LocalStack behavior does not establish all live AWS service semantics.
 - LocalStack policy readback does not prove invalidation of an already-issued

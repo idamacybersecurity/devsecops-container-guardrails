@@ -43,7 +43,9 @@ The results below reflect the latest recorded evidence available for this README
 - KMS drift test module: **5 passed**.
 - Live collector test module: **3 passed**.
 - Terraform/Rego policy verification: **31 passed**.
-- Rego deny-rule mutation campaign: **14/14 mutants killed; zero survivors**.
+- Rego deny-rule mutation campaign: **14/14 mutants killed; zero survivors** in the latest 30 November 2026 run.
+  Evidence: `evidence/phase2/gapfill/rego-mutation-20261130T0705Z.txt`.
+  The earlier 26 November run recorded 13/14, with `terraform.rego:101` surviving. That historical result is retained at `evidence/phase2/gapfill/rego-mutation-20261126T163424Z.txt`.
   The harness treats any nonzero Conftest exit as a killed mutant, so this is an observed campaign result rather than proof that every mutant failed specifically on a policy assertion.
 - `git diff --check` passed during the recorded regression validation.
 
@@ -51,24 +53,66 @@ These results cover detection, event and identity validation, replay handling, I
 
 ### Native event-time containment benchmark
 
-The latest native benchmark completed **10/10 verified quarantine runs**, with all ten under one second.
+The latest native benchmark evidence comprises two ten-run measurements
+from 30 November 2026. The unaligned run is the representative result;
+the boundary-aligned run is a controlled comparison and must not be treated
+as ordinary event-time performance.
+
+#### Latest unaligned run — representative measurement
 
 | Measurement | Result |
 |---|---:|
 | Verified quarantine runs | 10/10 |
-| Runs under one second | 10/10 |
-| Median event-to-verified | 0.458 s |
-| P90 event-to-verified | 0.503 s |
-| Maximum event-to-verified | 0.564 s |
-| Authorization-denial checks | 10/10 |
-| Mean authorization-denial time | 4.650 s |
+| Event-time-to-verified under one second | 6/10 |
+| Median event-time-to-verified | 0.918 s |
+| P90 event-time-to-verified | 1.253 s |
+| Maximum event-time-to-verified | 1.349 s |
+| Median call-to-verified | 0.504 s |
+| Maximum call-to-verified | 0.690 s |
+| Authorization denied | 10/10 |
+| Mean authorization-denial time | 5.128 s |
 | Credential-authentication-denied observations | 0/10 |
-
-Event-to-verified measures the time from the native event timestamp to verified quarantine. Authorization-denial timing is a separate measurement and is not sub-second.
 
 Evidence:
 
-`evidence/results/native-eventtime/9e9fc60-dirty-native-boundary-aligned-20261127-20261127T061208Z.json`
+`evidence/runtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
+
+#### Latest boundary-aligned run — controlled comparison
+
+| Measurement | Result |
+|---|---:|
+| Verified quarantine runs | 10/10 |
+| Event-time-to-verified under one second | 10/10 |
+| Median event-time-to-verified | 0.439 s |
+| P90 event-time-to-verified | 0.455 s |
+| Maximum event-time-to-verified | 0.505 s |
+| Median call-to-verified | 0.4185 s |
+| Maximum call-to-verified | 0.485 s |
+| Authorization denied | 10/10 |
+| Mean authorization-denial time | 4.626 s |
+| Credential-authentication-denied observations | 0/10 |
+
+Evidence:
+
+`evidence/runtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
+
+CloudTrail eventTime has whole-second precision. Scheduling an attack
+close to a whole-second boundary can make event-time-to-verified latency
+appear shorter. The aligned result is therefore a controlled comparison,
+not the representative performance headline.
+
+Call-to-verified latency measures from the attack API call to verified
+quarantine; it is distinct from event-time-to-verified latency.
+
+In both latest runs, authorization was denied in 10/10 checks, while
+credential authentication was denied in 0/10 checks. Authorization denial
+must not be described as immediate invalidation of already-issued
+credentials or STS sessions. LocalStack behavior does not establish live
+AWS STS token invalidation.
+
+The separate SOAR-only benchmark is documented below. It measures a
+different portion of the workflow and must not be substituted for native
+event-to-verified-quarantine latency.
 
 ### Synthetic SOAR responder benchmark
 
@@ -133,7 +177,33 @@ Evidence:
 
 `evidence/phase2/gapfill/rollback-live-20261127T135152Z.json`
 
-This test does not demonstrate multi-principal or shared role-chain rollback. It is LocalStack validation, not proof of live AWS STS token invalidation.
+This 25-check demonstration covered one disposable IAM user. It did not
+cover shared-role rollback. A separate 30 November 2026 demonstration
+exercised shared-role session-revocation rollback with 54 checks passed and
+zero failed.
+
+### Shared-role session-revocation rollback
+
+The separate live LocalStack demonstration exercised quarantine and rollback
+for a disposable target while temporarily applying session-revocation
+policies to the shared developer and CICD roles.
+
+- **54 checks passed; zero failed.**
+- Verified both shared roles received the temporary
+  `AWSRevokeOlderSessions` policy.
+- Verified the target's DenyAll policy was not attached to either shared role.
+- Verified original inline policies on both shared roles were restored.
+- Verified restoration of the target's original access-key states and policy,
+  audit recording, duplicate-rollback rejection, and cleanup.
+
+Evidence:
+
+`evidence/phase2/gapfill/rollback-shared-role-live-20261130T070343Z.json`
+
+The configured break-glass role was absent before and after this test. This
+result does not demonstrate protection of an existing break-glass role.
+This remains LocalStack validation, not proof of live AWS STS token
+invalidation.
 
 ### Drift-baseline integrity
 
@@ -149,6 +219,55 @@ The signing workflow was tested across two machines:
 A separate tamper test modified a copy of the baseline and confirmed that signature verification rejected it.
 
 The production baseline and its existing production signature were not modified during the cross-machine signing test.
+
+The actual approved baseline signature was also verified on EC2. All three
+verification artifacts (baseline, detached signature, and allowed-signers
+file) had mode `0600`; the signature was valid for schema version 1.
+Seven focused signature tests passed, including rejection of a tampered
+baseline and an untrusted signer.
+
+Evidence:
+
+`evidence/phase2/gapfill/ed25519-detached-verification-20261130T073521Z.json`
+
+### SOAR benchmark evidence preservation
+
+The SOAR benchmark now writes evidence atomically using a temporary file,
+file and directory `fsync`, and `os.replace`. Evidence files are created
+with mode `0600`. The benchmark persists progress after each completed run
+and records interrupted attempts and run counters. A `--preflight-only`
+mode validates setup without launching containment runs.
+
+Eight focused tests passed for atomic evidence handling and accurate
+benchmark reporting. The historical ten-run performance benchmark was
+preserved; it was not rerun as part of this evidence-preservation change.
+
+Implementation and tests:
+
+- `soar/benchmark_evidence.py`
+- `scripts/benchmark_soar_10_runs.py`
+- `tests/test_benchmark_evidence.py`
+- `tests/test_soar_benchmark_reporting.py`
+
+### Autonomous trust-policy attack and containment
+
+A live LocalStack scenario changed a disposable IAM role's trust policy
+using `iam:UpdateAssumeRolePolicy`. Independent IAM readback confirmed the
+malicious policy. The downstream detector, watcher, and SOAR path then
+processed an explicitly labelled local test-adapter event and reached
+`QUARANTINE_VERIFIED`. The DenyAll policy, session-revocation policy, and
+inactive access keys were independently verified; the original access key
+was rejected. The measured event-time-to-verified interval was 0.823 s.
+
+Evidence:
+
+`evidence/results/autonomous/sc3-8ad40fe994-20261130T074832Z.json`
+
+**Qualification:** LocalStack did not emit a native CloudTrail event for this
+operation. The scenario used a CloudTrail-shaped event from a local test
+adapter, with `native_cloudtrail_delivery_claimed` set to false. It proves
+the actual IAM mutation and downstream pipeline behavior, not native
+CloudTrail delivery or production AWS event attribution.
 
 ## Important limitations and trust boundaries
 
@@ -224,7 +343,7 @@ git diff --check
 Native event-time benchmark:
 
 ```bash
-~/ccpd-venv/bin/python scripts/benchmark_native_eventtime.py --runs 10 --timeout 60 --observation-window 15 --label native-boundary-aligned-20261127
+~/ccpd-venv/bin/python scripts/benchmark_native_eventtime.py --runs 10 --timeout 60 --observation-window 15 --label native-unaligned-20261130
 ```
 
 Benchmark execution interacts with the configured LocalStack environment and creates runtime evidence. Review the environment and queues before running it again.

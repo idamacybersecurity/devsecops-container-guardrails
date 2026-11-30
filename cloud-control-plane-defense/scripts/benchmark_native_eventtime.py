@@ -145,6 +145,9 @@ def main():
     ap.add_argument("--observation-window", type=float, default=15)
     ap.add_argument("--label", default="native")
     ap.add_argument("--out-dir", default="evidence/results/native-eventtime")
+    ap.add_argument("--align-to-second", action="store_true",
+                    help="Fire the attack call just after a wall-clock second boundary "
+                         "to remove CloudTrail whole-second eventTime truncation noise.")
     a = ap.parse_args()
     if a.observation_window <= 0:
         ap.error("--observation-window must be greater than zero")
@@ -355,8 +358,8 @@ def main():
 
             # Start the attack asynchronously so the independent credential
             # probe can run while the attack API request is in flight.
-            _now = time.time()
-            time.sleep((math.floor(_now) + 1.02) - _now)
+            if a.align_to_second:
+                time.sleep(1 - (time.time() % 1) + 0.02)
             t_call = time.time()
             t_call_mono = time.monotonic()
             attack_thread = threading.Thread(target=perform_attack, daemon=True)

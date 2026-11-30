@@ -1,0 +1,114 @@
+{
+  "scenario": "3 IAM UpdateAssumeRolePolicy trust manipulation",
+  "attack": "iam:UpdateAssumeRolePolicy",
+  "attacker": "arn:aws:iam::000000000000:user/ccpd-sc3-attacker-8ad40fe994",
+  "target_role": "ccpd-sc3-target-8ad40fe994",
+  "operator_actions": [],
+  "watcher_action": {
+    "alert_event_time": "2026-11-30T07:48:27.207000+00:00",
+    "attempts": 1,
+    "detection_type": "iam_privilege_escalation",
+    "error_code": null,
+    "error_type": null,
+    "errors": [],
+    "event_id": "6e477478-e338-4868-893c-99d3d34c76a9",
+    "event_to_verified_seconds": 0.719075,
+    "execution_duration_seconds": 0.2854738520036335,
+    "logged_utc": "2026-11-30T07:48:27.926129+00:00",
+    "mode": "EXECUTE",
+    "rollback_state": {
+      "account_id": "000000000000",
+      "captured_at": "2026-11-30T07:48:27.679091+00:00",
+      "event_id": "6e477478-e338-4868-893c-99d3d34c76a9",
+      "principals": [
+        {
+          "access_keys": [
+            {
+              "access_key_id": "LKIAQAAAAAAADODSUORG",
+              "status": "Active"
+            }
+          ],
+          "applied_policies": {
+            "AWSRevokeOlderSessions": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Condition": {
+                    "DateLessThan": {
+                      "aws:TokenIssueTime": "2026-11-30T07:48:57Z"
+                    }
+                  },
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "RevokeOlderTemporarySessions"
+                }
+              ],
+              "Version": "2012-10-17"
+            },
+            "CCPDQuarantineDenyAll": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "CCPDExplicitDenyAll"
+                }
+              ],
+              "Version": "2012-10-17"
+            }
+          },
+          "policies": {
+            "AWSRevokeOlderSessions": {
+              "document": null,
+              "existed": false
+            },
+            "CCPDQuarantineDenyAll": {
+              "document": null,
+              "existed": false
+            }
+          },
+          "principal": {
+            "arn": "arn:aws:iam::000000000000:user/ccpd-sc3-attacker-8ad40fe994",
+            "name": "ccpd-sc3-attacker-8ad40fe994",
+            "partition": "aws",
+            "type": "user"
+          }
+        }
+      ],
+      "version": 1
+    },
+    "status": "QUARANTINE_VERIFIED",
+    "target": "arn:aws:iam::000000000000:user/ccpd-sc3-attacker-8ad40fe994",
+    "verified_controls": [
+      "explicit_deny_all",
+      "session_revocation_policy",
+      "all_access_keys_inactive"
+    ],
+    "watcher_seen_utc": "2026-11-30T07:48:27.640212+00:00"
+  },
+  "verified": true,
+  "cleanup_problems": [],
+  "git_sha": "d75b9e89e594f6957831904f6f361d1bed8ba0ec",
+  "target_role_arn": "arn:aws:iam::000000000000:role/ccpd-sc3-target-8ad40fe994",
+  "attack_call": "SUCCEEDED",
+  "attack_call_duration_s": 0.187,
+  "malicious_trust_policy_verified": true,
+  "event_origin": "local_test_adapter",
+  "native_cloudtrail_delivery_claimed": false,
+  "synthetic_event_id": "6e477478-e338-4868-893c-99d3d34c76a9",
+  "synthetic_event_time": "2026-11-30T07:48:27.207Z",
+  "synthetic_event_message_id": "bde2b7bd-8cce-4b3f-89d6-00c20ba37284",
+  "event_delivery": "published_to_isolated_sqs_input_queue",
+  "readback": {
+    "explicit_deny_policy": true,
+    "session_revocation_policy": true,
+    "all_access_keys_inactive": true
+  },
+  "event_to_verified_s": 0.823,
+  "call_to_verified_s": 0.984,
+  "watcher_attempts": 1,
+  "original_key_blocked": true,
+  "original_key_error_code": "AccessDenied",
+  "key_rejection_wait_seconds": 4.26,
+  "evidence_directory": "/tmp/ccpd-sc3-p915x8l_"
+}

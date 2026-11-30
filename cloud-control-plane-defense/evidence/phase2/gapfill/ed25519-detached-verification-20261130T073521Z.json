@@ -1,0 +1,31 @@
+{
+  "timestamp_utc": "2026-11-30T07:35:21.248422+00:00",
+  "verification": "PASS",
+  "signature_scheme": "OpenSSH Ed25519 detached signature",
+  "identity": "ccpd-drift-baseline",
+  "namespace": "ccpd-drift-baseline",
+  "schema_version": 1,
+  "files": {
+    "baseline": {
+      "path": "evidence/runtime/approved-drift-baseline.json",
+      "mode": "0600",
+      "sha256": "f16c7868f96bf13503f5b26109646168655c04cb0e2ef9a7130a07a6bdafe013"
+    },
+    "signature": {
+      "path": "evidence/runtime/approved-drift-baseline.sig",
+      "mode": "0600",
+      "sha256": "7725be54554faab1c005b530363ef008d0c080723bedd76fb5c8d171c65cf165"
+    },
+    "allowed_signers": {
+      "path": "evidence/runtime/ccpd-allowed-signers",
+      "mode": "0600",
+      "sha256": "f89fca4be5f0f101a8a9a48ac029e8fc5769a9f2b418679a4f1486fb94eb6876"
+    }
+  },
+  "actual_baseline_signature": "VALID",
+  "tampered_baseline": "REJECTED",
+  "private_key_on_ec2": false,
+  "pytest_returncode": 0,
+  "pytest_output": ".......                                                                  [100%]\n7 passed in 0.32s",
+  "approved_baseline_modified": false
+}

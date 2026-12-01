@@ -368,3 +368,22 @@ This README summarizes recorded results. It does not claim that every Phase 2 ev
 ## Finding closure
 
 The seven findings from the earlier review are mapped to commits and evidence files in `docs/FINDING-CLOSURE.md`.
+
+## Evidence index
+
+| Folder | Contents |
+|---|---|
+| `evidence/results/native-eventtime/` | Native CloudTrail eventTime benchmark JSON files (26 to 30 November), including the three 30 November runs; `invalid-leaked-consumers/` holds invalid sets kept as evidence |
+| `evidence/results/autonomous/` | Autonomous Scenario 1 and 2 results, enforcement-lag probes |
+| `evidence/results/bare-boto3-deny/` | Bare boto3 deny-timing test run outside the responder |
+| `evidence/results/pytest/` | Saved full pytest output with commit hash and date |
+| `evidence/phase2/gapfill/` | Rego mutation outputs, live rollback records, Ed25519 verification, scenario outputs |
+| `evidence/phase2/fix-6/` | Hobby versus Pro IAM enforcement tests |
+| `evidence/phase2/a6_a7_baseline/` | Drift baseline, Terraform plan and state checksums, regression outputs |
+| `evidence/phase2/auto_soar/`, `bypass_campaign/` | Checkpoint and identity-bypass regression outputs |
+| `evidence/phase2/native_isolated_20261124T141949Z/` | Isolated native benchmark output and findings |
+| `evidence/runtime/` | SOAR benchmark and forced-failure files; most other runtime files are git-ignored |
+| `evidence/forensic-snapshots/`, `transcripts/` | Forensic snapshots and terminal transcripts |
+| `evidence/enforcement-outputs-20261130.tar.gz` | Archive of the enforcement outputs; checksum in the `.sha256` file next to it |
+
+Large JSON files in `evidence/phase2/` and `evidence/results/` are raw benchmark dumps; the numbers quoted in the reports come from the files named in each report table.

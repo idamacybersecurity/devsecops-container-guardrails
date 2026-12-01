@@ -364,3 +364,7 @@ The `evidence/` directory contains benchmark outputs, test artifacts, drift-muta
 Consult the report for detailed methodology, evidence references, timing definitions, implementation details, and submission status.
 
 This README summarizes recorded results. It does not claim that every Phase 2 evaluation requirement or every real-AWS validation scenario is complete.
+
+## Finding closure
+
+The seven findings from the earlier review are mapped to commits and evidence files in `docs/FINDING-CLOSURE.md`.

@@ -38,7 +38,7 @@ The results below reflect the latest recorded evidence available for this README
 
 ### Automated tests
 
-- Full regression suite: **240 passed**.
+- Full regression suite: **254 passed** in 82.28 s at commit 6ea8145 (output: `evidence/results/pytest/pytest-full-6ea8145-20261201.txt`).
 - Detection and adversarial test module: **100 passed**.
 - Replay-protection focused tests: **4 passed**.
 - IAM drift test module: **7 passed**.

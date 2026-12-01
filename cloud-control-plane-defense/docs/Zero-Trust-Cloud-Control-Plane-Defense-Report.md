@@ -281,7 +281,7 @@ containment for this alert.
 
 Recorded test outcomes:
 
-- Full pytest regression suite: **240 passed in 59.88 seconds**.
+- Full pytest regression suite: **254 passed in 82.28 seconds** at commit 6ea8145 (output: `evidence/results/pytest/pytest-full-6ea8145-20261201.txt`).
 - Detection and bypass regression module: **100 passed**.
 - Replay-protection focused selection: **4 passed**.
 - IAM drift tests: **7 passed**.

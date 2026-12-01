@@ -15,7 +15,7 @@ The project combines event-driven detection, IAM-focused SOAR response, replay-r
 
 **Cost boundary:** The project is designed and exercised against LocalStack. The intended execution workflow does not require paid AWS resources. Results reported here are LocalStack results unless explicitly stated otherwise.
 
-**Pro entitlement:** The LocalStack containers report edition `pro` because the account is on LocalStack's free 30-day Trial subscription (Billing page, 30 Nov 2026: Trial plan, no stored payment methods, no invoices; trial expiry reported by the containers as 2026-12-17). The auth token is stored only in a gitignored `.env` file on the EC2 host and is not in git history. CI has no `LOCALSTACK_AUTH_TOKEN` secret, so the "Fresh LocalStack Terraform Plan and OPA Gate" job is skipped (Policy as Code run #91, commit 8091467). Enforcement behaviour reported in this repository, for example IAM explicit-deny timing, was measured on this trial entitlement.
+**Pro entitlement:** The LocalStack containers report edition `pro` because the account is on LocalStack's free 30-day Trial subscription (Billing page, 30 Nov 2026: Trial plan, no stored payment methods, no invoices; trial expiry reported by the containers as 2026-12-17). The auth token is stored only in a gitignored `.env` file on the EC2 host and is not in git history. CI has no `LOCALSTACK_AUTH_TOKEN` secret, so the "Fresh LocalStack Terraform Plan and OPA Gate" job is skipped (Policy as Code run #91, commit 8091467). Enforcement behaviour reported in this repository, for example IAM explicit-deny timing, was measured on this trial entitlement. The trial ends on 17 December 2026; after that date the enforcement demos cannot be re-run on the free Hobby tier. The committed enforcement archive and its SHA-256 values keep the evidence auditable, and no paid plan will be started. Archive: `evidence/enforcement-outputs-20261130.tar.gz`, SHA-256 `de4ae8b54a5ca955a1d01d096855f4c7f71f7a3c4ef7eba79b9b058d7765a613` (verify with `sha256sum -c evidence/enforcement-outputs-20261130.tar.gz.sha256`).
 
 ## Architecture and components
 
@@ -77,7 +77,10 @@ as ordinary event-time performance.
 
 Evidence:
 
-`evidence/runtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
+`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
+
+Additional unaligned run A (30 Nov, 04:48 UTC, same method):
+`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-20261130-20261130T044851Z.json`
 
 #### Latest boundary-aligned run — controlled comparison
 
@@ -96,7 +99,7 @@ Evidence:
 
 Evidence:
 
-`evidence/runtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
+`evidence/results/native-eventtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
 
 CloudTrail eventTime has whole-second precision. Scheduling an attack
 close to a whole-second boundary can make event-time-to-verified latency

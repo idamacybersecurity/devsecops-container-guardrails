@@ -547,7 +547,10 @@ boundary-aligned comparison.
 | Credential authentication denied | 0/10 |
 
 Evidence:
-`evidence/runtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
+`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
+
+Additional unaligned run A (30 Nov, 04:48 UTC, same method):
+`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-20261130-20261130T044851Z.json`
 
 #### Latest boundary-aligned run — controlled comparison
 
@@ -569,7 +572,7 @@ A separate ten-run measurement deliberately used the optional
 | Credential authentication denied | 0/10 |
 
 Evidence:
-`evidence/runtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
+`evidence/results/native-eventtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
 
 The unaligned result is the representative event-time performance
 measurement. The aligned result is a controlled comparison, not the

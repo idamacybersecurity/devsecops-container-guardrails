@@ -81,7 +81,7 @@ def main():
     log = work / "log.jsonl"
     watcher = subprocess.Popen(
         [sys.executable, "scripts/auto_soar_watcher.py", "--queue-url", queue, "--config", "config/soar.json",
-         "--alerts", str(work / "alerts.jsonl"), "--state", str(work / "state.json"), "--log", str(log),
+         "--alerts", str(work / "alerts.jsonl"), "--state", str(work / "state.json"), "--log", str(log), "--checkpoint", str(work / "checkpoint.json"),
          "--duration", "240", "--execute"],
         cwd=ROOT, stdout=open(work / "watcher.out", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     time.sleep(3)

@@ -697,7 +697,7 @@ def main():
         "cleanup_skipped_users": sorted(unsafe_cleanup_users),
         "endpoint": ENDPOINT,
         "git_sha": sha, "modified_tracked_files": modified,
-        "benchmark_script_sha256": file_sha("scripts/benchmark_native_eventtime.py"),
+        "benchmark_script_sha256": __import__("hashlib").sha256((ROOT / "scripts/benchmark_native_eventtime.py").read_bytes()).hexdigest(),
         "file_sha256_12": {f: file_sha(f) for f in (
             "scripts/auto_soar_watcher.py", "soar/cloud_soar_responder.py",
             "detector/sqs_consumer.py", "scripts/benchmark_native_eventtime.py")},

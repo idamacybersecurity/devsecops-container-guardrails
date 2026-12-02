@@ -1,0 +1,23 @@
+{
+  "scenario": "1 multi-hop IAM privilege escalation, autonomous",
+  "operator_actions": [],
+  "git_sha": "523a86c44c177af6d9003d43718d4499319fba9f",
+  "modified_tracked_files": [],
+  "temporary_permission": "cicd may iam:AttachRolePolicy on arn:aws:iam::000000000000:role/ccpd-sc1-target-a426d67f only (removed at end)",
+  "attack_call_s": 0.455,
+  "watcher_action": null,
+  "reuse_original_key": "STILL WORKS after 30 s (interception failed)",
+  "issued_session_after_quarantine": "STILL WORKS (revocation policy not enforced on this emulator)",
+  "policies_added_to_shared_roles": {
+    "cloud-control-plane-defense-developer": {
+      "inline": [],
+      "attached": []
+    },
+    "cloud-control-plane-defense-cicd": {
+      "inline": [],
+      "attached": []
+    }
+  },
+  "cleanup_problems": [],
+  "roles_restored_to_original": true
+}

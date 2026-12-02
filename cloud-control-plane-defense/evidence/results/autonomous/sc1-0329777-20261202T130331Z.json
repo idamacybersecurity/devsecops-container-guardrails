@@ -1,0 +1,193 @@
+{
+  "scenario": "1 multi-hop IAM privilege escalation, autonomous",
+  "operator_actions": [],
+  "git_sha": "0329777501b3da45a7c0ffd5054182fd3666f278",
+  "modified_tracked_files": [],
+  "temporary_permission": "cicd may iam:AttachRolePolicy on arn:aws:iam::000000000000:role/ccpd-sc1-target-e8ecf705 only (removed at end)",
+  "attack_call_s": 0.864,
+  "watcher_action": {
+    "alert_event_time": "2026-12-02T13:03:20+00:00",
+    "attempts": 1,
+    "detection_type": "iam_privilege_escalation",
+    "error_code": null,
+    "error_type": null,
+    "errors": [],
+    "event_id": "98316f9f-ae36-4ea4-8b3b-97d95c4cedcd",
+    "event_to_verified_seconds": 5.002731,
+    "execution_duration_seconds": 1.7022811389997514,
+    "logged_utc": "2026-12-02T13:03:25.002790+00:00",
+    "mode": "EXECUTE",
+    "rollback_state": {
+      "account_id": "000000000000",
+      "captured_at": "2026-12-02T13:03:23.420558+00:00",
+      "event_id": "98316f9f-ae36-4ea4-8b3b-97d95c4cedcd",
+      "principals": [
+        {
+          "access_keys": [
+            {
+              "access_key_id": "LKIAQAAAAAAAJRWWUBPV",
+              "status": "Active"
+            }
+          ],
+          "applied_policies": {
+            "AWSRevokeOlderSessions": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Condition": {
+                    "DateLessThan": {
+                      "aws:TokenIssueTime": "2026-12-02T13:03:53Z"
+                    }
+                  },
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "RevokeOlderTemporarySessions"
+                }
+              ],
+              "Version": "2012-10-17"
+            },
+            "CCPDQuarantineDenyAll": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "CCPDExplicitDenyAll"
+                }
+              ],
+              "Version": "2012-10-17"
+            }
+          },
+          "policies": {
+            "AWSRevokeOlderSessions": {
+              "document": null,
+              "existed": false
+            },
+            "CCPDQuarantineDenyAll": {
+              "document": null,
+              "existed": false
+            }
+          },
+          "principal": {
+            "arn": "arn:aws:iam::000000000000:user/ccpd-sc1-auto-e8ecf705",
+            "name": "ccpd-sc1-auto-e8ecf705",
+            "partition": "aws",
+            "type": "user"
+          }
+        },
+        {
+          "access_keys": [],
+          "applied_policies": {
+            "AWSRevokeOlderSessions": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Condition": {
+                    "DateLessThan": {
+                      "aws:TokenIssueTime": "2026-12-02T13:03:53Z"
+                    }
+                  },
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "RevokeOlderTemporarySessions"
+                }
+              ],
+              "Version": "2012-10-17"
+            }
+          },
+          "policies": {
+            "AWSRevokeOlderSessions": {
+              "document": null,
+              "existed": false
+            },
+            "CCPDQuarantineDenyAll": {
+              "document": null,
+              "existed": false
+            }
+          },
+          "principal": {
+            "arn": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer",
+            "name": "cloud-control-plane-defense-developer",
+            "type": "role"
+          }
+        },
+        {
+          "access_keys": [],
+          "applied_policies": {
+            "AWSRevokeOlderSessions": {
+              "Statement": [
+                {
+                  "Action": "*",
+                  "Condition": {
+                    "DateLessThan": {
+                      "aws:TokenIssueTime": "2026-12-02T13:03:53Z"
+                    }
+                  },
+                  "Effect": "Deny",
+                  "Resource": "*",
+                  "Sid": "RevokeOlderTemporarySessions"
+                }
+              ],
+              "Version": "2012-10-17"
+            }
+          },
+          "policies": {
+            "AWSRevokeOlderSessions": {
+              "document": null,
+              "existed": false
+            },
+            "CCPDQuarantineDenyAll": {
+              "document": null,
+              "existed": false
+            }
+          },
+          "principal": {
+            "arn": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd",
+            "name": "cloud-control-plane-defense-cicd",
+            "type": "role"
+          }
+        }
+      ],
+      "version": 1
+    },
+    "status": "QUARANTINE_VERIFIED",
+    "target": "arn:aws:iam::000000000000:user/ccpd-sc1-auto-e8ecf705",
+    "verified_controls": [
+      "explicit_deny_all",
+      "session_revocation_policy",
+      "all_access_keys_inactive",
+      "chain_role_session_revocation:cloud-control-plane-defense-developer",
+      "chain_role_session_revocation:cloud-control-plane-defense-cicd"
+    ],
+    "watcher_seen_utc": "2026-12-02T13:03:23.300021+00:00"
+  },
+  "readback": {
+    "deny_policy": true,
+    "session_policy": true,
+    "keys_inactive": true
+  },
+  "verified": true,
+  "event_to_verified_s": 5.435,
+  "call_to_verified_s": 5.499,
+  "watcher_attempts": 1,
+  "reuse_original_key": "blocked: AccessDenied",
+  "call_to_blocked_s": 6.147,
+  "event_to_blocked_s": 6.083,
+  "issued_session_after_quarantine": "blocked: AccessDenied",
+  "policies_added_to_shared_roles": {
+    "cloud-control-plane-defense-developer": {
+      "inline": [
+        "AWSRevokeOlderSessions"
+      ],
+      "attached": []
+    },
+    "cloud-control-plane-defense-cicd": {
+      "inline": [
+        "AWSRevokeOlderSessions"
+      ],
+      "attached": []
+    }
+  },
+  "cleanup_problems": [],
+  "roles_restored_to_original": true
+}

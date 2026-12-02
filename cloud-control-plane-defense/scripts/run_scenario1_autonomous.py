@@ -11,7 +11,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 ROOT = Path(__file__).resolve().parents[1]
-EP, R = "http://127.0.0.1:4566", "eu-north-1"
+EP, R = "http://127.0.0.1:4566", "us-east-1"
 CFG = json.load(open(ROOT / "config/soar.json"))
 ACC = CFG["expected_account_id"]
 DENY = CFG.get("deny_policy_name", "CCPDQuarantineDenyAll")

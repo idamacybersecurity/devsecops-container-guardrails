@@ -1,4 +1,18 @@
 # Zero-Trust Cloud Control-Plane Defense
+
+<!-- REV5-UPDATE-START -->
+## Rev5 update — what changed since Rev4
+
+Since Rev4, the Phase 2 evidence has been extended with ten committed,
+successful autonomous Scenario 1 runs dated 2 December 2026. The runs
+record quarantine verification, per-run execution commit identifiers,
+event-to-verified timings, temporary test-role permission scope, and
+cleanup/restoration results. The report also makes the LocalStack trial's
+zero-cost boundary and the account's no-payment-method status explicit.
+The 30 November native benchmark measurements remain qualified: the
+benchmark script at `d75b9e8` has a different SHA-256 from the script at
+`8091467`, so their provenance is not claimed as identical.
+<!-- REV5-UPDATE-END -->
 ## Engineering Report and Adversarial Validation
 
 **Environment:** LocalStack on an EC2-hosted development environment
@@ -634,29 +648,43 @@ scenario completion claims must be taken from the corresponding captured
 test outputs, not inferred from the existence of test files or scripts.
 
 <!-- FIX5-DEC2026-START -->
-### Fix 5 — Ten clean autonomous Scenario 1 runs
-
 ## Fix 5 — Ten clean autonomous Scenario 1 runs (2 December 2026)
 
-Ten committed Scenario 1 execution records were verified. All ten report
-`verified: true` and `QUARANTINE_VERIFIED`.
+Ten committed Scenario 1 execution records report `verified: true` and
+`QUARANTINE_VERIFIED`. Each record reports an empty `modified_tracked_files`
+list.
 
 - Verified runs: **10/10**
-- Event-to-verified time: mean **4.833s**, median **4.873s**,
-  fastest **3.433s**, slowest **6.474s**
-- Recorded execution Git SHAs: `0329777501b3, e2a9e6fd7bd5`
-- Each run used a temporary `iam:AttachRolePolicy` permission scoped to
-  its test target role; the permission was removed during cleanup.
-- The evidence records report no cleanup problems and confirm that the
-  shared roles were restored to their original state.
+- Mean event-to-verified: **4.833s**
+- Median event-to-verified: **4.873s**
+- Fastest: **3.433s**
+- Slowest: **6.474s**
 
-The verification confirms the emulator's quarantine readback: explicit
-deny policy, session-revocation policy installation, and inactive access
-keys, including the recorded chain-role controls. **It does not establish
-that LocalStack enforces revocation of already-issued sessions**: the
-recorded post-quarantine session probe still worked in the emulator.
-This limitation is retained rather than presented as successful session
-invalidation.
+### Run-by-run results
+
+| Run | Execution commit | Result | Event-to-verified |
+|---|---|---|---:|
+| 1 | `0329777` | QUARANTINE_VERIFIED | 3.433s |
+| 2 | `0329777` | QUARANTINE_VERIFIED | 5.772s |
+| 3 | `0329777` | QUARANTINE_VERIFIED | 4.139s |
+| 4 | `0329777` | QUARANTINE_VERIFIED | 4.606s |
+| 5 | `0329777` | QUARANTINE_VERIFIED | 5.570s |
+| 6 | `0329777` | QUARANTINE_VERIFIED | 5.139s |
+| 7 | `0329777` | QUARANTINE_VERIFIED | 5.435s |
+| 8 | `0329777` | QUARANTINE_VERIFIED | 6.474s |
+| 9 | `e2a9e6f` | QUARANTINE_VERIFIED | 4.215s |
+| 10 | `e2a9e6f` | QUARANTINE_VERIFIED | 3.546s |
+
+The harness grants a temporary `iam:AttachRolePolicy` permission scoped to
+the individual test target role. The permission is removed during cleanup.
+The records report no cleanup problems and confirm restoration of the shared
+roles to their original state.
+
+The evidence verifies quarantine readback, including explicit-deny policy
+installation, session-revocation policy installation, and inactive access
+keys. It does **not** prove that LocalStack enforces revocation of already
+issued sessions: the recorded post-quarantine session probe still worked
+in the emulator.
 
 Evidence files:
 - `evidence/results/autonomous/sc1-0329777-20261202T130128Z.json`
@@ -670,4 +698,44 @@ Evidence files:
 - `evidence/results/autonomous/sc1-e2a9e6f-20261202T130003Z.json`
 - `evidence/results/autonomous/sc1-e2a9e6f-20261202T130110Z.json`
 
+## Native benchmark provenance qualification
+
+The three native event-time benchmark files from 30 November 2026 remain
+historical measurements from a dirty working tree at revision `d75b9e8`.
+The SHA-256 of the benchmark script at that revision differs from the
+committed script at `8091467`:
+
+- `d75b9e8`: `0f51a1bb4fb40e6cb10d0d6127afb241123fd8b5be08c4103a09924698e239d3`
+- `8091467` and current `HEAD`: `d964568dd5528bc299c6e7a2fbdcaef8c27d83e401c9abe95d19771b072c9f69`
+
+Therefore, this report does not claim that the committed `8091467` script
+generated those earlier benchmark files. Their measured results and
+unaligned/aligned distinction are retained, but the evaluator's clean
+benchmark-provenance requirement remains outstanding until a fresh clean
+batch is generated and committed.
+
 <!-- FIX5-DEC2026-END -->
+
+<!-- ZERO-COST-TRIAL-START -->
+## LocalStack trial, zero-cost boundary and payment confirmation
+
+This project is operated under a **$0 cost constraint**. The LocalStack Pro
+edition used for IAM enforcement demonstrations was available through a
+30-day trial, with the trial expiry reported as **17 December 2026**.
+
+The LocalStack Billing page was checked on 30 November 2026 and showed the
+Trial plan, no stored payment methods, and no invoices. I confirm that I
+have not entered payment details or subscribed to a paid LocalStack plan.
+I have not authorised or arranged a paid renewal for 17 December 2026, and
+I will not add a payment method or upgrade to a paid plan. The project will
+not incur a planned subscription charge after the trial expires.
+
+The trial expiry is not represented as a guarantee about LocalStack's
+billing platform. The statement above records the account status observed
+and my decision not to initiate a paid renewal. After trial expiry, Pro-only
+enforcement demonstrations may no longer be available. Existing committed
+source code, test results, evidence archives and their SHA-256 checksums
+remain available for audit. No paid subscription or cloud spend is required
+to retain that evidence.
+
+<!-- ZERO-COST-TRIAL-END -->

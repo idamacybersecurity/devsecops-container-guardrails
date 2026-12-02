@@ -632,3 +632,42 @@ The detailed Phase 2 performance report and evidence records take precedence
 for the measurements and individual experiment outcomes. Test totals and
 scenario completion claims must be taken from the corresponding captured
 test outputs, not inferred from the existence of test files or scripts.
+
+<!-- FIX5-DEC2026-START -->
+### Fix 5 — Ten clean autonomous Scenario 1 runs
+
+## Fix 5 — Ten clean autonomous Scenario 1 runs (2 December 2026)
+
+Ten committed Scenario 1 execution records were verified. All ten report
+`verified: true` and `QUARANTINE_VERIFIED`.
+
+- Verified runs: **10/10**
+- Event-to-verified time: mean **4.833s**, median **4.873s**,
+  fastest **3.433s**, slowest **6.474s**
+- Recorded execution Git SHAs: `0329777501b3, e2a9e6fd7bd5`
+- Each run used a temporary `iam:AttachRolePolicy` permission scoped to
+  its test target role; the permission was removed during cleanup.
+- The evidence records report no cleanup problems and confirm that the
+  shared roles were restored to their original state.
+
+The verification confirms the emulator's quarantine readback: explicit
+deny policy, session-revocation policy installation, and inactive access
+keys, including the recorded chain-role controls. **It does not establish
+that LocalStack enforces revocation of already-issued sessions**: the
+recorded post-quarantine session probe still worked in the emulator.
+This limitation is retained rather than presented as successful session
+invalidation.
+
+Evidence files:
+- `evidence/results/autonomous/sc1-0329777-20261202T130128Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130148Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130207Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130227Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130249Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130310Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130331Z.json`
+- `evidence/results/autonomous/sc1-0329777-20261202T130353Z.json`
+- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130003Z.json`
+- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130110Z.json`
+
+<!-- FIX5-DEC2026-END -->

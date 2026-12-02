@@ -4,14 +4,18 @@
 ## Rev5 update — what changed since Rev4
 
 Since Rev4, the Phase 2 evidence has been extended with ten committed,
-successful autonomous Scenario 1 runs dated 2 December 2026. The runs
-record quarantine verification, per-run execution commit identifiers,
-event-to-verified timings, temporary test-role permission scope, and
-cleanup/restoration results. The report also makes the LocalStack trial's
-zero-cost boundary and the account's no-payment-method status explicit.
-The 30 November native benchmark measurements remain qualified: the
-benchmark script at `d75b9e8` has a different SHA-256 from the script at
-`8091467`, so their provenance is not claimed as identical.
+successful autonomous Scenario 1 runs dated 2 December 2026. The records
+identify the execution commit for each run, event-to-verified timings,
+temporary test-role permission scope, and cleanup/restoration results.
+The runner's per-run watcher checkpoint correction is documented below.
+
+The native event-time benchmark was rerun on 2 December using the committed
+script at `efe7c2b`. Both the aligned and unaligned ten-run evidence files
+record the same script SHA-256 and no modified tracked files. The historical
+30 November benchmark measurements remain in the evidence archive, but
+their dirty-tree provenance is not represented as equivalent to the
+2 December committed runs. The report also records the LocalStack trial's
+zero-cost boundary and the observed no-payment-method status.
 <!-- REV5-UPDATE-END -->
 ## Engineering Report and Adversarial Validation
 
@@ -29,8 +33,9 @@ defense workflow covering infrastructure policy enforcement, stateful IAM
 role-chain attribution, security-event detection, IAM quarantine, and
 out-of-band drift remediation.
 
-The implementation has passed a 240-test automated regression suite
-(59.88 seconds at the recorded validation point). Additional Phase 2
+The latest recorded full automated regression run in the evidence set
+passed 254 tests in 82.28 seconds at commit `6ea8145` on 1 December 2026.
+Additional Phase 2
 validation includes Terraform policy tests, Rego mutation testing, live
 LocalStack drift mutations, and a verified quarantine-and-rollback exercise.
 Live adversarial exercises demonstrated multi-hop IAM attribution, KMS
@@ -259,7 +264,7 @@ and re-signing the approved baseline.
 | 1. Multi-hop IAM privilege escalation | Demonstrated | Role-chain attribution, escalation alerting, and quarantine exercised. Native records were replayed through an isolated queue for consumer validation. |
 | 2. CloudTrail defense evasion | Partially demonstrated | Native KMS and S3 policy-deletion events detected and contained. A separate state poller detected StopLogging by observing the trail transition to IsLogging=false and emitted a CRITICAL alert. Native StopLogging event delivery, attacker attribution, and SOAR containment for this alert remain unverified. |
 | 3. Out-of-band drift persistence | Demonstrated | Public ingress and rogue IAM trust injected, snapshotted, remediated, and independently verified. |
-| 4. Unit and regression suite | Passed | 240 pytest tests passed in 59.88 seconds at the recorded validation point. Separate Terraform/Rego validation is reported in Section 9.5. |
+| 4. Unit and regression suite | Passed | Earlier validation point: 240 pytest tests passed in 59.88 seconds. The later full regression run passed 254 tests in 82.28 seconds at commit `6ea8145` on 1 December 2026, as recorded in the Executive Summary. Separate Terraform/Rego validation is reported in Section 9.5. |
 
 ### StopLogging state-transition detection record
 
@@ -485,6 +490,8 @@ required negative case has passed. Claims about individual Rego rules,
 Terraform plan rejection, and pull-request execution must be supported by
 the corresponding recorded test output.
 
+The GitHub Actions LocalStack Terraform Plan and OPA Gate was skipped because CI did not have the `LOCALSTACK_AUTH_TOKEN` secret. This is a workflow execution limitation, not a successful CI Terraform Plan result (Policy as Code run #91, commit `8091467`).
+
 ### A.6 SOAR evidence preservation and autonomous trust-policy attack
 
 The SOAR benchmark evidence writer was hardened to write JSON evidence
@@ -539,9 +546,9 @@ or production AWS event attribution.
 ### A.7 Native event-to-containment performance
 
 The native-event benchmark is reported separately from the SOAR-only
-execution benchmark. Two latest ten-run measurements from 30 November 2026
-are presented below: an ordinary unaligned run and a controlled
-boundary-aligned comparison.
+execution benchmark. The latest committed evidence consists of two
+ten-run measurements from 2 December 2026: an unaligned representative
+measurement and a controlled boundary-aligned comparison.
 
 #### Latest unaligned run — representative measurement
 
@@ -549,71 +556,66 @@ boundary-aligned comparison.
 |---|---:|
 | Benchmark runs | 10 |
 | Independently verified quarantines | 10/10 |
-| Event-time-to-verified under 1 second | 6/10 |
-| Median event-time-to-verified | 0.918 s |
-| P90 event-time-to-verified | 1.253 s |
-| Maximum event-time-to-verified | 1.349 s |
-| Median call-to-verified | 0.504 s |
-| Maximum call-to-verified | 0.690 s |
+| Event-time-to-verified under 1 second | 0/10 |
+| Median event-time-to-verified | 3.4065 s |
+| P90 event-time-to-verified | 3.622 s |
+| Maximum event-time-to-verified | 4.837 s |
 | Authorization denied | 10/10 |
-| Mean authorization-denial time | 5.128 s |
-| Maximum authorization-denial time | 5.181 s |
 | Credential authentication denied | 0/10 |
 
 Evidence:
-`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-screenshot-20261130-20261130T052716Z.json`
-
-Additional unaligned run A (30 Nov, 04:48 UTC, same method):
-`evidence/results/native-eventtime/d75b9e8-dirty-native-unaligned-20261130-20261130T044851Z.json`
+`evidence/results/native-eventtime/efe7c2b-james-rev5-unaligned-final-20261202T160152Z.json`
 
 #### Latest boundary-aligned run — controlled comparison
 
-A separate ten-run measurement deliberately used the optional
-`--align-to-second` behavior.
+A separate ten-run measurement used the optional `--align-to-second`
+behavior.
 
 | Measurement | Result |
 |---|---:|
 | Independently verified quarantines | 10/10 |
-| Event-time-to-verified under 1 second | 10/10 |
-| Median event-time-to-verified | 0.439 s |
-| P90 event-time-to-verified | 0.455 s |
-| Maximum event-time-to-verified | 0.505 s |
-| Median call-to-verified | 0.4185 s |
-| Maximum call-to-verified | 0.485 s |
+| Event-time-to-verified under 1 second | 6/10 |
+| Median event-time-to-verified | 0.9825 s |
+| P90 event-time-to-verified | 1.094 s |
+| Maximum event-time-to-verified | 1.226 s |
 | Authorization denied | 10/10 |
-| Mean authorization-denial time | 4.626 s |
-| Maximum authorization-denial time | 4.723 s |
 | Credential authentication denied | 0/10 |
 
 Evidence:
-`evidence/results/native-eventtime/d75b9e8-dirty-native-aligned-20261130-20261130T045907Z.json`
+`evidence/results/native-eventtime/efe7c2b-james-rev5-aligned-final-20261202T161007Z.json`
 
 The unaligned result is the representative event-time performance
 measurement. The aligned result is a controlled comparison, not the
 ordinary performance headline. CloudTrail eventTime has whole-second
-precision; scheduling an attack close to a whole-second boundary can make
-the measured event-time-to-verification interval appear artificially
-shorter.
+precision; scheduling an attack close to a whole-second boundary can
+affect the measured event-time-to-verification interval. Neither run
+establishes a universal sub-second response guarantee.
 
-Call-to-verified latency measures from the attack API call to verified
-quarantine and is distinct from event-time-to-verified latency. Both
-measurements are reported to make the timing distinction explicit.
+Both evidence files record source revision
+`efe7c2b94d98706e33535cc74d078e46664d648b`, no modified tracked files,
+and benchmark script SHA-256:
 
-`QUARANTINE_VERIFIED` confirms the quarantine readback checks. Authorization
-denial is a separate check from credential authentication denial. In both
-latest runs, authorization was denied in 10/10 checks, while credential
-authentication was denied in 0/10 checks. The approximately five-second
-authorization-denial delay must not be described as immediate invalidation
-of already-issued credentials or STS sessions. LocalStack policy readback
-and authorization behavior do not establish live AWS STS token invalidation.
+`f9872546c3fd6baf11512f91ded980d48cec4fc53c8b58d76e11ef2442a687ca`
 
-The latest ten-run SOAR-only benchmark in Section 6 recorded a mean
-responder execution latency of 0.692625 seconds. It measures a different
-portion of the workflow and must not be presented as end-to-end
+The two evidence JSON files were added to the repository in commit
+`ef43f68`. This records the provenance of the 2 December runs; it does
+not retroactively validate the historical 30 November measurements
+or establish that every evaluator requirement has been satisfied.
+
+`QUARANTINE_VERIFIED` confirms the recorded quarantine readback checks.
+Authorization denial is separate from credential authentication denial.
+In both latest runs, authorization was denied in 10/10 checks, while
+credential authentication was denied in 0/10 checks. These observations
+must not be described as immediate invalidation of already-issued
+credentials or STS sessions. LocalStack policy readback and authorization
+behavior do not establish live AWS STS token invalidation.
+
+The ten-run SOAR-only benchmark in Section 6 recorded a mean responder
+execution latency of 0.692625 seconds. It measures a different portion
+of the workflow and must not be presented as end-to-end
 event-to-verified-quarantine latency.
 
-Detailed methodology, measurements, integrity records, and qualifications
-are documented in `evidence/phase2/SECTION_B_FINAL_REPORT.md`.
+Detailed methodology, measurements, integrity records, and qualifications are documented in `evidence/phase2/SECTION_B_FINAL_REPORT.md`.
 
 ### A.8 Evidence and remaining limitations
 
@@ -624,7 +626,7 @@ integrity artifacts, and supporting probe output.
 
 The following limitations remain material:
 
-- The earlier 18.167-second end-to-end outlier remains unexplained. The latest unaligned run achieved 6/10 event-time-to-verified results under one second; the separate boundary-aligned comparison achieved 10/10, but is not representative of ordinary timing.
+- The earlier 18.167-second end-to-end outlier remains unexplained. The latest 2 December unaligned run achieved 0/10 event-time-to-verified results under one second (median 3.4065 s); the separate boundary-aligned comparison achieved 6/10 (median 0.9825 s), but is not representative of ordinary timing.
 - The snapshot experiment does not establish causation.
 - LocalStack behavior does not establish all live AWS service semantics.
 - LocalStack policy readback does not prove invalidation of an already-issued
@@ -651,8 +653,8 @@ test outputs, not inferred from the existence of test files or scripts.
 ## Fix 5 — Ten clean autonomous Scenario 1 runs (2 December 2026)
 
 Ten committed Scenario 1 execution records report `verified: true` and
-`QUARANTINE_VERIFIED`. Each record reports an empty `modified_tracked_files`
-list.
+`QUARANTINE_VERIFIED`. Each record reports an empty
+`modified_tracked_files` list.
 
 - Verified runs: **10/10**
 - Mean event-to-verified: **4.833s**
@@ -664,21 +666,33 @@ list.
 
 | Run | Execution commit | Result | Event-to-verified |
 |---|---|---|---:|
-| 1 | `0329777` | QUARANTINE_VERIFIED | 3.433s |
-| 2 | `0329777` | QUARANTINE_VERIFIED | 5.772s |
-| 3 | `0329777` | QUARANTINE_VERIFIED | 4.139s |
-| 4 | `0329777` | QUARANTINE_VERIFIED | 4.606s |
-| 5 | `0329777` | QUARANTINE_VERIFIED | 5.570s |
-| 6 | `0329777` | QUARANTINE_VERIFIED | 5.139s |
-| 7 | `0329777` | QUARANTINE_VERIFIED | 5.435s |
-| 8 | `0329777` | QUARANTINE_VERIFIED | 6.474s |
-| 9 | `e2a9e6f` | QUARANTINE_VERIFIED | 4.215s |
-| 10 | `e2a9e6f` | QUARANTINE_VERIFIED | 3.546s |
+| 1 | `e2a9e6f` | QUARANTINE_VERIFIED | 4.215s |
+| 2 | `e2a9e6f` | QUARANTINE_VERIFIED | 3.546s |
+| 3 | `0329777` | QUARANTINE_VERIFIED | 3.433s |
+| 4 | `0329777` | QUARANTINE_VERIFIED | 5.772s |
+| 5 | `0329777` | QUARANTINE_VERIFIED | 4.139s |
+| 6 | `0329777` | QUARANTINE_VERIFIED | 4.606s |
+| 7 | `0329777` | QUARANTINE_VERIFIED | 5.570s |
+| 8 | `0329777` | QUARANTINE_VERIFIED | 5.139s |
+| 9 | `0329777` | QUARANTINE_VERIFIED | 5.435s |
+| 10 | `0329777` | QUARANTINE_VERIFIED | 6.474s |
+
+### Commit sequence and runner change
+
+Runs 1–2 were executed at `e2a9e6f`. This commit changed the Scenario 1
+runner to use a per-run watcher checkpoint. The previous shared checkpoint
+offset could cause the watcher to skip a newly created alerts file.
+
+Runs 3–10 were executed at descendant commit `0329777`, which added
+evidence and did not introduce another runner-code change. All ten runs
+therefore used the per-run checkpoint implementation. The change corrected
+runner orchestration; it did not change the detector's privilege-escalation
+rules or the SOAR quarantine policy.
 
 The harness grants a temporary `iam:AttachRolePolicy` permission scoped to
 the individual test target role. The permission is removed during cleanup.
-The records report no cleanup problems and confirm restoration of the shared
-roles to their original state.
+The records report no cleanup problems and confirm restoration of the
+shared roles to their original state.
 
 The evidence verifies quarantine readback, including explicit-deny policy
 installation, session-revocation policy installation, and inactive access
@@ -687,6 +701,8 @@ issued sessions: the recorded post-quarantine session probe still worked
 in the emulator.
 
 Evidence files:
+- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130003Z.json`
+- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130110Z.json`
 - `evidence/results/autonomous/sc1-0329777-20261202T130128Z.json`
 - `evidence/results/autonomous/sc1-0329777-20261202T130148Z.json`
 - `evidence/results/autonomous/sc1-0329777-20261202T130207Z.json`
@@ -695,24 +711,29 @@ Evidence files:
 - `evidence/results/autonomous/sc1-0329777-20261202T130310Z.json`
 - `evidence/results/autonomous/sc1-0329777-20261202T130331Z.json`
 - `evidence/results/autonomous/sc1-0329777-20261202T130353Z.json`
-- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130003Z.json`
-- `evidence/results/autonomous/sc1-e2a9e6f-20261202T130110Z.json`
 
-## Native benchmark provenance qualification
+## Native benchmark provenance
 
-The three native event-time benchmark files from 30 November 2026 remain
-historical measurements from a dirty working tree at revision `d75b9e8`.
-The SHA-256 of the benchmark script at that revision differs from the
-committed script at `8091467`:
+The historical 30 November native benchmark files remain archived. They
+were generated from a dirty working tree at revision `d75b9e8`; their
+script provenance differs from the later committed script. Their results
+are retained as historical measurements, not as provenance-equivalent
+evidence for the current committed script.
 
-- `d75b9e8`: `0f51a1bb4fb40e6cb10d0d6127afb241123fd8b5be08c4103a09924698e239d3`
-- `8091467` and current `HEAD`: `d964568dd5528bc299c6e7a2fbdcaef8c27d83e401c9abe95d19771b072c9f69`
+The fresh 2 December aligned and unaligned runs were generated at source
+revision `efe7c2b94d98706e33535cc74d078e46664d648b`. Both evidence records
+report no modified tracked files and record the same benchmark script
+SHA-256:
 
-Therefore, this report does not claim that the committed `8091467` script
-generated those earlier benchmark files. Their measured results and
-unaligned/aligned distinction are retained, but the evaluator's clean
-benchmark-provenance requirement remains outstanding until a fresh clean
-batch is generated and committed.
+`f9872546c3fd6baf11512f91ded980d48cec4fc53c8b58d76e11ef2442a687ca`
+
+The evidence files are:
+- `evidence/results/native-eventtime/efe7c2b-james-rev5-unaligned-final-20261202T160152Z.json`
+- `evidence/results/native-eventtime/efe7c2b-james-rev5-aligned-final-20261202T161007Z.json`
+
+Both were committed in `ef43f68`. This satisfies the source/script
+provenance record for these two new batches; it does not upgrade the
+provenance of the older 30 November runs.
 
 <!-- FIX5-DEC2026-END -->
 

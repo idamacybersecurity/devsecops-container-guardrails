@@ -124,7 +124,20 @@ class CloudSOARResponder:
         if not isinstance(caller_arn, str) or not caller_arn:
             raise ResponderError("caller_arn_missing")
 
+        metadata = alert.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ResponderError("attribution_metadata_invalid")
+
+        if (
+            metadata.get("attribution_ambiguous") is True
+            or metadata.get("attribution_unresolved") is True
+        ):
+            raise ResponderError("principal_attribution_not_safe")
+
+        # Preserve legacy role resolution when the target key is absent.
+        # An explicitly supplied None is invalid and must fail closed.
         target_arn = alert.get("quarantine_principal_arn", caller_arn)
+
         if not isinstance(target_arn, str) or not target_arn.strip():
             raise ResponderError("quarantine_principal_arn_invalid")
 

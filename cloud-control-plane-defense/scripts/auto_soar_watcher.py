@@ -28,16 +28,33 @@ from soar.cloud_soar_responder import (  # noqa: E402
 
 
 def actionable(alert):
+    if not isinstance(alert, dict):
+        return False
     if alert.get("severity") not in {"HIGH", "CRITICAL"}:
         return False
     if alert.get("detection_type") not in SUPPORTED_DETECTIONS:
         return False
+
+    metadata = alert.get("metadata", {})
+    if not isinstance(metadata, dict):
+        return False
+    if (
+        metadata.get("attribution_ambiguous") is True
+        or metadata.get("attribution_unresolved") is True
+    ):
+        return False
+
+    # An absent target may use the caller; an explicit None must fail closed.
     target = (
-        alert.get("quarantine_principal_arn")
-        or alert.get("caller_arn")
-        or ""
+        alert["quarantine_principal_arn"]
+        if "quarantine_principal_arn" in alert
+        else alert.get("caller_arn")
     )
-    return bool(target) and not target.endswith(":root")
+    return (
+        isinstance(target, str)
+        and bool(target.strip())
+        and not target.endswith(":root")
+    )
 
 
 def initialize_responder(config_path):

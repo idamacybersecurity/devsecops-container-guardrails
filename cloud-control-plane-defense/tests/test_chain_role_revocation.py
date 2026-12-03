@@ -132,6 +132,6 @@ def test_responder_supports_every_actionable_detector_alert_type():
            / "detector" / "cloud_control_plane_detector.py").read_text()
     emitted = set(re.findall(r'self\._alert\(\s*[^"]*?"([a-z_]+)"', src))
     assert "privileged_role_chain" in emitted, "scan failed to find alert types"
-    non_actionable = {"role_assumption"}
+    non_actionable = {"role_assumption", "iam_account_creation", "cloud_firewall_ingress"}
     missing = emitted - non_actionable - SUPPORTED_DETECTIONS
     assert not missing, f"responder would skip detector alerts: {sorted(missing)}"

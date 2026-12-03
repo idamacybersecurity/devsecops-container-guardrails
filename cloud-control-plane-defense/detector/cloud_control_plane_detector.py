@@ -20,6 +20,10 @@ import tempfile
 from typing import Any
 
 
+IAM_ACCOUNT_CREATION_EVENTS = {
+    "CreateUser",
+}
+
 IAM_ESCALATION_EVENTS = {
     "PutUserPolicy",
     "PutRolePolicy",
@@ -33,6 +37,15 @@ IAM_ESCALATION_EVENTS = {
     "PutGroupPolicy",
     "AttachGroupPolicy",
 }
+
+CLOUD_FIREWALL_EVENTS = {
+    "AuthorizeSecurityGroupIngress",
+    "AuthorizeSecurityGroupEgress",
+    "ModifySecurityGroupRules",
+}
+
+CLOUD_INSTANCE_TERMINATION_EVENTS = {"TerminateInstances"}
+SSH_PUBLIC_KEY_DELIVERY_EVENT = "SendSSHPublicKey"
 
 DEFENSE_EVASION_EVENTS = {
     "StopLogging",
@@ -96,6 +109,8 @@ class ParsedEvent:
     raw_detail_type: str
     caller_principal_id: str = ""
     error_code: str | None = None
+    source_ip: str = ""
+    attempted_username: str = ""
 
 
 def _parse_time(value: Any) -> datetime:
@@ -131,7 +146,10 @@ def parse_event(payload: Any) -> ParsedEvent:
     event_name = detail.get("eventName")
     event_time = detail.get("eventTime")
     identity = detail.get("userIdentity")
+    is_console_login = event_source == "signin.amazonaws.com" and event_name == "ConsoleLogin"
     request = detail.get("requestParameters", {})
+    if request is None and is_console_login:
+        request = {}
     response = detail.get("responseElements", {})
     error_code = detail.get("errorCode")
 
@@ -158,7 +176,10 @@ def parse_event(payload: Any) -> ParsedEvent:
     caller_type = identity.get("type", "Unknown")
     caller_principal_id = identity.get("principalId")
     if not isinstance(caller_arn, str) or not caller_arn.strip():
-        raise ValueError("userIdentity.arn is missing")
+        if is_console_login:
+            caller_arn = ""
+        else:
+            raise ValueError("userIdentity.arn is missing")
     if not isinstance(caller_type, str):
         raise ValueError("userIdentity.type is invalid")
     if caller_principal_id is not None and (
@@ -168,9 +189,9 @@ def parse_event(payload: Any) -> ParsedEvent:
         raise ValueError("userIdentity.principalId is invalid")
     caller_principal_id = caller_principal_id or ""
 
-    arn_parts = caller_arn.split(":", 5)
+    arn_parts = caller_arn.split(":", 5) if caller_arn else []
 
-    if (
+    if caller_arn and (
         len(arn_parts) != 6
         or arn_parts[0] != "arn"
         or not re.fullmatch(r"\d{12}", arn_parts[4])
@@ -188,10 +209,10 @@ def parse_event(payload: Any) -> ParsedEvent:
     if not re.fullmatch(r"\d{12}", account_id):
         raise ValueError("event recipient account ID is missing or invalid")
 
-    if arn_parts[4] != principal_account_id:
+    if caller_arn and arn_parts[4] != principal_account_id:
         raise ValueError("userIdentity.arn account does not match principal account")
 
-    if caller_type == "Root" and (
+    if caller_arn and caller_type == "Root" and (
         arn_parts[1] != "aws"
         or arn_parts[2] != "iam"
         or arn_parts[3] != ""
@@ -199,10 +220,10 @@ def parse_event(payload: Any) -> ParsedEvent:
     ):
         raise ValueError("Root identity has an invalid root ARN")
 
-    if caller_type == "IAMUser" and arn_parts[1] != "aws":
+    if caller_arn and caller_type == "IAMUser" and arn_parts[1] != "aws":
         raise ValueError("IAMUser identity has an unsupported ARN partition")
 
-    if caller_type == "IAMUser" and (
+    if caller_arn and caller_type == "IAMUser" and (
         arn_parts[2] != "iam"
         or arn_parts[3] != ""
         or not arn_parts[5].startswith("user/")
@@ -211,7 +232,7 @@ def parse_event(payload: Any) -> ParsedEvent:
     ):
         raise ValueError("IAMUser identity has an invalid principal ARN or region")
 
-    if caller_type == "FederatedUser":
+    if caller_arn and caller_type == "FederatedUser":
         resource_parts = arn_parts[5].split("/")
         if (
             arn_parts[1] != "aws"
@@ -225,7 +246,7 @@ def parse_event(payload: Any) -> ParsedEvent:
                 "FederatedUser identity has an invalid federated-user ARN"
             )
 
-    if caller_type in {"AssumedRole", "AWSService"}:
+    if caller_arn and caller_type in {"AssumedRole", "AWSService"}:
         resource_parts = arn_parts[5].split("/")
         if (
             arn_parts[1] != "aws"
@@ -253,6 +274,8 @@ def parse_event(payload: Any) -> ParsedEvent:
         response_elements=response,
         raw_detail_type=str(detail_type or ""),
         error_code=error_code,
+        source_ip=(detail.get("sourceIPAddress") or "") if isinstance(detail.get("sourceIPAddress"), str) else "",
+        attempted_username=(identity.get("userName") or "") if isinstance(identity.get("userName"), str) else "",
     )
 
 
@@ -282,6 +305,15 @@ def _role_name(role_arn: str) -> str:
 def _assumed_role_name(role_arn: str) -> str | None:
     match = ASSUMED_ROLE_PATTERN.search(role_arn)
     return match.group(1).split("/")[-1] if match else None
+
+
+def _iam_role_arn_from_caller(caller_arn: str) -> str | None:
+    """Convert an assumed-role session ARN to its IAM role ARN."""
+    match = _ASSUMED_ROLE_ARN_RE.fullmatch(caller_arn)
+    if not match:
+        return caller_arn if _APPROVED_ROLE_ARN_RE.fullmatch(caller_arn) else None
+    account_id, role_name, _session_name = match.groups()
+    return f"arn:aws:iam::{account_id}:role/{role_name}"
 
 
 def _resource_identifiers(event: ParsedEvent) -> set[str]:
@@ -335,18 +367,26 @@ def _privileged_path_present(chain, expected):
     return position == len(expected) - 1
 
 
-def _event_fingerprint(event):
-    body = json.dumps(
-        [
-            event.event_name,
-            event.event_source,
-            event.caller_arn,
-            event.request_parameters,
-        ],
-        sort_keys=True,
-        default=str,
+def _event_fingerprint(event: ParsedEvent) -> str:
+    """Fingerprint every parsed CloudTrail field using canonical JSON."""
+    body = {
+        "event_id": event.event_id,
+        "event_time": event.event_time.astimezone(timezone.utc).isoformat(),
+        "event_source": event.event_source,
+        "event_name": event.event_name,
+        "account_id": event.account_id,
+        "caller_arn": event.caller_arn,
+        "caller_type": event.caller_type,
+        "request_parameters": event.request_parameters,
+        "response_elements": event.response_elements,
+        "raw_detail_type": event.raw_detail_type,
+        "caller_principal_id": event.caller_principal_id,
+        "error_code": event.error_code,
+    }
+    canonical = json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     )
-    return hashlib.sha256(body.encode()).hexdigest()
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 _ASSUMED_ROLE_ARN_RE = re.compile(
     r"arn:aws:sts::(\d{12}):assumed-role/([\w+=,.@-]+)/([^/]+)"
 )
@@ -363,6 +403,10 @@ class CloudControlPlaneDetector:
         enumeration_threshold: int = 3,
         deduplication_limit: int = 10000,
         approved_changes: dict[str, Any] | None = None,
+        sensitive_role_callers: dict[str, list[str]] | None = None,
+        expected_role_callers: dict[str, list[str]] | None = None,
+        password_spray_window_seconds: int = 300,
+        password_spray_threshold: int = 3,
     ) -> None:
         if enumeration_window_seconds <= 0:
             raise ValueError("enumeration window must be positive")
@@ -370,12 +414,18 @@ class CloudControlPlaneDetector:
             raise ValueError("enumeration threshold must be at least 2")
         if deduplication_limit <= 0:
             raise ValueError("deduplication limit must be positive")
+        if password_spray_window_seconds <= 0:
+            raise ValueError("password spray window must be positive")
+        if password_spray_threshold < 3:
+            raise ValueError("password spray threshold must be at least 3")
 
         self.enumeration_window = timedelta(
             seconds=enumeration_window_seconds
         )
         self.enumeration_threshold = enumeration_threshold
         self.deduplication_limit = deduplication_limit
+        self._password_spray_window_seconds = password_spray_window_seconds
+        self._password_spray_threshold = password_spray_threshold
 
         self._approved_changes: dict[str, frozenset[str]] = {}
         for role_arn, events in (approved_changes or {}).items():
@@ -384,6 +434,44 @@ class CloudControlPlaneDetector:
                     "approved_changes keys must be exact IAM role ARNs"
                 )
             self._approved_changes[role_arn] = frozenset(events)
+
+        self._sensitive_role_callers: dict[str, frozenset[str]] = {}
+        for role_arn, callers in (sensitive_role_callers or {}).items():
+            if not _APPROVED_ROLE_ARN_RE.fullmatch(role_arn):
+                raise ValueError(
+                    "sensitive_role_callers keys must be exact IAM role ARNs"
+                )
+            if not isinstance(callers, (list, tuple, set, frozenset)):
+                raise ValueError("sensitive role callers must be a collection")
+            if not callers or any(
+                not isinstance(caller, str)
+                or not _APPROVED_ROLE_ARN_RE.fullmatch(caller)
+                for caller in callers
+            ):
+                raise ValueError(
+                    "sensitive role callers must contain exact IAM role ARNs"
+                )
+            self._sensitive_role_callers[role_arn] = frozenset(callers)
+
+        # Expected caller relationships for cloud role assumptions.
+        self._expected_role_callers: dict[str, frozenset[str]] = {}
+        arn_pattern = r"arn:(?:aws|aws-us-gov|aws-cn):iam::\d{12}:role/.+"
+        for role_arn, callers in (expected_role_callers or {}).items():
+            if (
+                not isinstance(role_arn, str)
+                or not re.fullmatch(arn_pattern, role_arn)
+                or not isinstance(callers, list)
+                or not callers
+                or not all(
+                    isinstance(caller, str)
+                    and re.fullmatch(arn_pattern, caller)
+                    for caller in callers
+                )
+                or len(callers) != len(set(callers))
+            ):
+                raise ValueError("Invalid expected_role_callers configuration")
+            self._expected_role_callers[role_arn] = frozenset(callers)
+
         self.approved_change_log: deque[dict[str, str]] = deque(maxlen=1000)
         self._ambiguous_sessions: dict[str, set[str]] = {}
         self._ambiguous_session_truncated: set[str] = set()
@@ -414,13 +502,14 @@ class CloudControlPlaneDetector:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         state = {
-            "schema_version": 1,
+            "schema_version": 2,
             "enumeration_window_seconds": int(
                 self.enumeration_window.total_seconds()
             ),
             "enumeration_threshold": self.enumeration_threshold,
             "deduplication_limit": self.deduplication_limit,
             "seen_event_ids": list(self._seen_order),
+            "event_fingerprints": dict(self._fingerprints),
             "role_sessions": self._role_sessions,
             "role_origins": self._role_origins,
             "ambiguous_sessions": {
@@ -479,8 +568,11 @@ class CloudControlPlaneDetector:
         with path.open("r", encoding="utf-8") as handle:
             state = json.load(handle)
 
-        if not isinstance(state, dict) or state.get("schema_version") != 1:
-            raise ValueError("Unsupported or malformed detector state schema")
+        if not isinstance(state, dict) or state.get("schema_version") != 2:
+            raise ValueError(
+                "Unsupported detector state schema; "
+                "legacy event IDs lack verifiable fingerprints"
+            )
 
         expected = {
             "enumeration_window_seconds": int(
@@ -496,6 +588,7 @@ class CloudControlPlaneDetector:
                 )
 
         seen_ids = state.get("seen_event_ids")
+        fingerprints = state.get("event_fingerprints")
         role_sessions = state.get("role_sessions")
         role_origins = state.get("role_origins", {})
         ambiguous_sessions = state.get("ambiguous_sessions", {})
@@ -511,6 +604,20 @@ class CloudControlPlaneDetector:
             raise ValueError("Invalid seen_event_ids in detector state")
         if len(seen_ids) > self.deduplication_limit:
             raise ValueError("Detector state exceeds deduplication limit")
+        if len(seen_ids) != len(set(seen_ids)):
+            raise ValueError("Duplicate event IDs in detector state")
+        if (
+            not isinstance(fingerprints, dict)
+            or set(fingerprints) != set(seen_ids)
+            or not all(
+                isinstance(event_id, str)
+                and isinstance(fingerprint, str)
+                and len(fingerprint) == 64
+                and all(char in "0123456789abcdef" for char in fingerprint)
+                for event_id, fingerprint in fingerprints.items()
+            )
+        ):
+            raise ValueError("Invalid or incomplete event fingerprints")
         if not isinstance(role_sessions, dict) or not all(
             isinstance(key, str)
             and isinstance(value, list)
@@ -599,6 +706,7 @@ class CloudControlPlaneDetector:
 
         self._seen_order = deque(seen_ids)
         self._seen_ids = set(seen_ids)
+        self._fingerprints = dict(fingerprints)
         self._role_sessions = role_sessions
         self._role_origins = role_origins
         self._role_session_order = deque(role_sessions)
@@ -696,6 +804,251 @@ class CloudControlPlaneDetector:
             self._ambiguous_sessions.pop(expired, None)
             self._ambiguous_session_truncated.discard(expired)
 
+    def _track_password_spraying(
+        self, event: ParsedEvent
+    ) -> list[dict[str, Any]]:
+        import ipaddress
+
+        if (
+            event.event_source != "signin.amazonaws.com"
+            or event.event_name != "ConsoleLogin"
+            or event.response_elements.get("ConsoleLogin") != "Failure"
+        ):
+            return []
+
+        try:
+            source_ip = str(ipaddress.ip_address(event.source_ip.strip()))
+        except (ValueError, AttributeError):
+            return []
+
+        username = event.attempted_username.strip()
+        if (
+            not username
+            or len(username) > 256
+            or username.casefold() in {"unknown", "anonymous", "none"}
+            or username.upper().startswith("HIDDEN_DUE_TO_SECURITY")
+        ):
+            return []
+
+        window = getattr(self, "_password_spray_window_seconds", 300)
+        threshold = getattr(self, "_password_spray_threshold", 3)
+        now = event.event_time
+        key = (event.account_id, source_ip)
+
+        attempts = self.__dict__.setdefault("_password_spray_attempts", {})
+        alerted = self.__dict__.setdefault("_password_spray_alerted_at", {})
+
+        # Bound the number of tracked account/IP pairs.
+        if key not in attempts and len(attempts) >= 1000:
+            oldest_key = next(iter(attempts))
+            attempts.pop(oldest_key, None)
+            alerted.pop(oldest_key, None)
+
+        targets = attempts.setdefault(key, {})
+        cutoff = now - timedelta(seconds=window)
+
+        for target, timestamp in list(targets.items()):
+            if timestamp < cutoff:
+                del targets[target]
+
+        # Store only normalized usernames in transient detector state.
+        targets[username.casefold()] = now
+
+        # Bound the number of usernames tracked for one account/IP pair.
+        while len(targets) > 1000:
+            targets.pop(next(iter(targets)))
+
+        if len(targets) < threshold:
+            return []
+
+        last_alert = alerted.get(key)
+        if last_alert and now - last_alert < timedelta(seconds=window):
+            return []
+
+        alerted[key] = now
+        alert = self._alert(
+            event,
+            "password_spraying",
+            "HIGH",
+            "Multiple distinct usernames received failed console login attempts from one source IP.",
+            source_ip=source_ip,
+            distinct_target_count=len(targets),
+            threshold=threshold,
+            window_seconds=window,
+            containment_eligible=False,
+        )
+        alert["api_call_outcome"] = "ATTEMPTED"
+        return [alert]
+
+    def _track_ssh_public_key_delivery(
+        self, event: ParsedEvent
+    ) -> list[dict[str, Any]]:
+        if (
+            event.event_source != "ec2-instance-connect.amazonaws.com"
+            or event.event_name != SSH_PUBLIC_KEY_DELIVERY_EVENT
+        ):
+            return []
+
+        request = event.request_parameters
+        metadata = {"containment_eligible": False}
+
+        instance_id = request.get("instanceId")
+        if (
+            isinstance(instance_id, str)
+            and instance_id.strip()
+            and len(instance_id) <= 128
+        ):
+            metadata["instance_id"] = instance_id.strip()
+
+        os_username = request.get("osUser")
+        if (
+            isinstance(os_username, str)
+            and os_username.strip()
+            and len(os_username) <= 256
+        ):
+            metadata["os_username"] = os_username.strip()
+
+        succeeded = not bool(event.error_code)
+        alert = self._alert(
+            event,
+            "ssh_public_key_delivery",
+            "MEDIUM",
+            "A temporary SSH public key delivery request succeeded."
+            if succeeded else
+            "A temporary SSH public key delivery request was denied.",
+            **metadata,
+        )
+        alert["api_call_outcome"] = (
+            "SUCCEEDED" if succeeded else "ATTEMPTED"
+        )
+        return [alert]
+
+    def _track_cloud_instance_termination(
+        self, event: ParsedEvent
+    ) -> list[dict[str, Any]]:
+        if (
+            event.event_source != "ec2.amazonaws.com"
+            or event.event_name not in CLOUD_INSTANCE_TERMINATION_EVENTS
+        ):
+            return []
+
+        instance_ids: set[str] = set()
+
+        def collect(value: Any) -> None:
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key == "instanceId" and isinstance(item, str) and item:
+                        instance_ids.add(item)
+                    else:
+                        collect(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect(item)
+
+        collect(event.request_parameters)
+        succeeded = not bool(event.error_code)
+        alert = self._alert(
+            event,
+            "cloud_instance_termination",
+            "HIGH" if succeeded else "MEDIUM",
+            "A cloud instance termination request succeeded."
+            if succeeded else "A cloud instance termination request was denied.",
+            instance_ids=sorted(instance_ids),
+            event_name=event.event_name,
+            containment_eligible=False,
+        )
+        alert["api_call_outcome"] = "SUCCEEDED" if succeeded else "ATTEMPTED"
+        return [alert]
+
+    def _track_cloud_firewall(
+        self, event: ParsedEvent
+    ) -> list[dict[str, Any]]:
+        if event.event_source != "ec2.amazonaws.com":
+            return []
+        if event.event_name not in CLOUD_FIREWALL_EVENTS:
+            return []
+
+        # Inspect nested CloudTrail request parameters for unrestricted
+        # IPv4/IPv6 ranges. AWS uses different nested shapes for rule APIs.
+        public_ranges: set[str] = set()
+        public_ingress_ranges: set[str] = set()
+
+        def inspect(value: Any, ingress_context: bool = False) -> None:
+            if isinstance(value, dict):
+                is_egress = value.get("isEgress")
+                if isinstance(is_egress, bool):
+                    ingress_context = not is_egress
+                for key, item in value.items():
+                    is_public_cidr = (
+                        key in {"cidrIp", "cidrIpv4"} and item == "0.0.0.0/0"
+                    ) or (key == "cidrIpv6" and item == "::/0")
+                    if is_public_cidr:
+                        public_ranges.add(item)
+                        if (
+                            event.event_name == "AuthorizeSecurityGroupIngress"
+                            or (
+                                event.event_name == "ModifySecurityGroupRules"
+                                and ingress_context
+                            )
+                        ):
+                            public_ingress_ranges.add(item)
+                    else:
+                        inspect(item, ingress_context)
+            elif isinstance(value, list):
+                for item in value:
+                    inspect(item, ingress_context)
+
+        inspect(event.request_parameters)
+
+        public_ingress = (
+            not event.error_code
+            and bool(public_ingress_ranges)
+        )
+        severity = "HIGH" if public_ingress else "MEDIUM"
+        detection_type = (
+            "cloud_firewall_public_ingress"
+            if public_ingress
+            else "cloud_firewall_modification"
+        )
+        message = (
+            "A denied attempt to modify cloud security-group firewall rules was observed."
+            if event.error_code
+            else "A security-group ingress rule allowing unrestricted public access was authorized."
+            if public_ingress
+            else "A cloud security-group firewall configuration change was observed."
+        )
+
+        origin_arn = self._role_origins.get(
+            event.caller_arn, event.caller_arn
+        )
+        alert = self._alert(
+            event,
+            detection_type,
+            severity,
+            message,
+            security_group_id=event.request_parameters.get("groupId"),
+            public_cidrs=sorted(public_ranges),
+            event_name=event.event_name,
+            containment_eligible=False,
+        )
+        alert["api_call_outcome"] = (
+            "ATTEMPTED" if event.error_code else "SUCCEEDED"
+        )
+        alert["originating_principal_arn"] = origin_arn
+        alert["quarantine_principal_arn"] = origin_arn
+
+        ambiguous = self._ambiguous_sessions.get(event.caller_arn)
+        if ambiguous:
+            alert["originating_principal_arn"] = None
+            alert["quarantine_principal_arn"] = None
+            alert["metadata"]["attribution_ambiguous"] = True
+            alert["metadata"]["candidate_principals"] = sorted(ambiguous)
+            alert["metadata"]["candidate_principals_truncated"] = (
+                event.caller_arn in self._ambiguous_session_truncated
+            )
+
+        return [alert]
+
     def _track_assume_role(
         self, event: ParsedEvent
     ) -> list[dict[str, Any]]:
@@ -747,6 +1100,76 @@ class CloudControlPlaneDetector:
             )
         ]
 
+        allowed_callers = self._sensitive_role_callers.get(requested_role)
+        caller_role_arn = _iam_role_arn_from_caller(event.caller_arn)
+        if (
+            allowed_callers is not None
+            and caller_role_arn not in allowed_callers
+        ):
+            sensitive_alert = self._alert(
+                event,
+                "suspicious_sensitive_role_assumption",
+                "HIGH",
+                "A sensitive role was assumed by a caller outside its configured allowlist.",
+                requested_role=requested_role,
+                caller_role_arn=caller_role_arn,
+                role_chain=chain,
+                originating_principal_arn=origin_arn,
+            )
+            ambiguous = self._ambiguous_sessions.get(event.caller_arn)
+            if ambiguous:
+                sensitive_alert["originating_principal_arn"] = None
+                sensitive_alert["quarantine_principal_arn"] = None
+                sensitive_alert["metadata"]["attribution_ambiguous"] = True
+                sensitive_alert["metadata"]["candidate_principals"] = sorted(
+                    ambiguous
+                )
+                sensitive_alert["metadata"][
+                    "candidate_principals_truncated"
+                ] = event.caller_arn in self._ambiguous_session_truncated
+            else:
+                sensitive_alert["originating_principal_arn"] = origin_arn
+                sensitive_alert["quarantine_principal_arn"] = origin_arn
+
+            alerts.append(sensitive_alert)
+
+        expected_callers = self._expected_role_callers.get(requested_role)
+        sensitive_caller_unapproved = (
+            allowed_callers is not None
+            and caller_role_arn not in allowed_callers
+        )
+        if (
+            expected_callers is not None
+            and caller_role_arn not in expected_callers
+            and not sensitive_caller_unapproved
+        ):
+            unexpected_alert = self._alert(
+                event,
+                "unexpected_cloud_role_assumption",
+                "HIGH",
+                "A cloud role was assumed by a caller outside its configured expected-caller baseline.",
+                requested_role=requested_role,
+                caller_role_arn=caller_role_arn,
+                assumed_role_arn=assumed_arn,
+                role_chain=chain,
+                originating_principal_arn=origin_arn,
+            )
+            ambiguous = self._ambiguous_sessions.get(event.caller_arn)
+            if ambiguous:
+                unexpected_alert["originating_principal_arn"] = None
+                unexpected_alert["quarantine_principal_arn"] = None
+                unexpected_alert["metadata"]["attribution_ambiguous"] = True
+                unexpected_alert["metadata"]["candidate_principals"] = sorted(
+                    ambiguous
+                )
+                unexpected_alert["metadata"][
+                    "candidate_principals_truncated"
+                ] = event.caller_arn in self._ambiguous_session_truncated
+            else:
+                unexpected_alert["originating_principal_arn"] = origin_arn
+                unexpected_alert["quarantine_principal_arn"] = origin_arn
+            alerts.append(unexpected_alert)
+
         # The expected project chain is Developer -> CI/CD -> Production.
         expected_suffix = [
             "cloud-control-plane-defense-developer",
@@ -770,6 +1193,64 @@ class CloudControlPlaneDetector:
             alerts.append(chain_alert)
 
         return alerts
+
+    def _track_credential_file_access(
+        self, event: ParsedEvent
+    ) -> list[dict[str, Any]]:
+        import hashlib
+
+        if (
+            event.event_source != "s3.amazonaws.com"
+            or event.event_name != "GetObject"
+            or event.error_code
+        ):
+            return []
+
+        request = event.request_parameters
+        if not isinstance(request, dict):
+            return []
+
+        object_key = request.get("key")
+        if (
+            not isinstance(object_key, str)
+            or not object_key
+            or len(object_key) > 2048
+            or "\\x00" in object_key
+        ):
+            return []
+
+        filename = object_key.rsplit("/", 1)[-1].casefold()
+
+        if filename == ".env" or filename.startswith(".env."):
+            category = "environment_file"
+        elif filename in {
+            "credentials", "credentials.json", "credentials.yaml",
+            "credentials.yml", "credentials.toml",
+        }:
+            category = "credential_store"
+        elif filename in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}:
+            category = "private_key"
+        elif filename in {
+            "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml",
+        }:
+            category = "secrets_file"
+        elif filename == "kubeconfig" or filename.endswith(".kubeconfig"):
+            category = "kubernetes_config"
+        else:
+            return []
+
+        fingerprint = hashlib.sha256(object_key.encode("utf-8")).hexdigest()
+        return [
+            self._alert(
+                event,
+                "credential_file_access",
+                "HIGH",
+                "A successful S3 object read targeted a file commonly used to store credentials.",
+                file_category=category,
+                object_key_sha256=fingerprint,
+                containment_eligible=False,
+            )
+        ]
 
     def _track_secret_enumeration(
         self, event: ParsedEvent
@@ -837,16 +1318,30 @@ class CloudControlPlaneDetector:
         event = parse_event(payload)
 
         fingerprint = _event_fingerprint(event)
-        if not self._remember_event(event.event_id):
-            if self._fingerprints.get(event.event_id) in (None, fingerprint):
-                return []
-            _LOGGER.warning("event_id_collision %s", event.event_id)
+        if event.event_id in self._seen_ids:
+            previous_fingerprint = self._fingerprints.get(event.event_id)
+            if previous_fingerprint is None:
+                raise ValueError(
+                    "Previously seen event ID has no verifiable fingerprint"
+                )
+            if previous_fingerprint != fingerprint:
+                _LOGGER.warning("event_id_collision %s", event.event_id)
+                raise ValueError(
+                    "Event ID collision: event payload differs from "
+                    "the previously processed event"
+                )
+            return []
+
+        self._remember_event(event.event_id)
         self._fingerprints[event.event_id] = fingerprint
-        if len(self._fingerprints) > self.deduplication_limit:
+        while len(self._fingerprints) > self.deduplication_limit:
             self._fingerprints.pop(next(iter(self._fingerprints)))
 
         if (
             event.event_name in IAM_ESCALATION_EVENTS
+            or event.event_name in IAM_ACCOUNT_CREATION_EVENTS
+            or event.event_name in CLOUD_FIREWALL_EVENTS
+            or event.event_name in CLOUD_INSTANCE_TERMINATION_EVENTS
             or event.event_name in DEFENSE_EVASION_EVENTS
         ) and self._is_approved_change(event):
             record = {
@@ -894,6 +1389,54 @@ class CloudControlPlaneDetector:
                 ] = event.caller_arn in self._ambiguous_session_truncated
             alerts.append(escalation_alert)
 
+        if (
+            event.event_name in IAM_ACCOUNT_CREATION_EVENTS
+            and event.event_source == "iam.amazonaws.com"
+        ):
+            requested_username = event.request_parameters.get("userName")
+            if (
+                not isinstance(requested_username, str)
+                or not requested_username.strip()
+                or len(requested_username) > 256
+            ):
+                requested_username = None
+
+            response_user = event.response_elements.get("user")
+            if not isinstance(response_user, dict):
+                response_user = {}
+
+            metadata = {"containment_eligible": False}
+            if requested_username:
+                metadata["requested_username"] = requested_username
+
+            if not event.error_code:
+                for source_key, target_key in (
+                    ("userName", "created_username"),
+                    ("arn", "created_user_arn"),
+                    ("userId", "created_user_id"),
+                ):
+                    value = response_user.get(source_key)
+                    if (
+                        isinstance(value, str)
+                        and value.strip()
+                        and len(value) <= 2048
+                    ):
+                        metadata[target_key] = value
+
+            alerts.append(
+                self._alert(
+                    event,
+                    "iam_account_creation",
+                    "MEDIUM",
+                    "An IAM user account creation API call was observed.",
+                    **metadata,
+                )
+            )
+
+        alerts.extend(self._track_cloud_firewall(event))
+        alerts.extend(self._track_ssh_public_key_delivery(event))
+        alerts.extend(self._track_cloud_instance_termination(event))
+
         expected_source = DEFENSE_EVASION_EVENT_SOURCES.get(event.event_name)
         if expected_source == event.event_source:
             alerts.append(
@@ -907,5 +1450,7 @@ class CloudControlPlaneDetector:
 
         alerts.extend(self._track_assume_role(event))
         alerts.extend(self._track_secret_enumeration(event))
+        alerts.extend(self._track_credential_file_access(event))
+        alerts.extend(self._track_password_spraying(event))
 
         return alerts

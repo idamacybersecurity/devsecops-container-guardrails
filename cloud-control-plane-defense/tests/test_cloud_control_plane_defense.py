@@ -1418,11 +1418,18 @@ def test_bypass_shared_session_name_marks_attribution_ambiguous():
     )
 
 
-def test_bypass_event_id_squatting_does_not_suppress_alert():
+def test_event_id_squatting_is_rejected_without_state_mutation():
     d = CloudControlPlaneDetector()
     d.process_event(make_event(event_id="squat", event_name="DescribeKey"))
-    alerts = _bp_put_policy(d, "squat", _BP_ATTACKER, "IAMUser")
-    assert "iam_privilege_escalation" in [a["detection_type"] for a in alerts]
+
+    seen_before = set(d._seen_ids)
+    fingerprints_before = dict(d._fingerprints)
+
+    with pytest.raises(ValueError, match="Event ID collision"):
+        _bp_put_policy(d, "squat", _BP_ATTACKER, "IAMUser")
+
+    assert d._seen_ids == seen_before
+    assert d._fingerprints == fingerprints_before
 
 
 def test_exact_replay_is_still_suppressed():
@@ -1626,3 +1633,16 @@ def test_restore_rejects_orphaned_role_origins(tmp_path):
     restored = CloudControlPlaneDetector()
     with pytest.raises(ValueError, match="role_origins"):
         restored.restore_state(state_path)
+
+
+
+def test_approved_terraform_termination_is_suppressed_and_logged():
+    detector = CloudControlPlaneDetector(
+        approved_changes={TF_ROLE: {"TerminateInstances"}}
+    )
+    alerts = detector.process_event(
+        _event("TerminateInstances", "ec2.amazonaws.com", TF_SESSION)
+    )
+    assert alerts == []
+    assert len(detector.approved_change_log) == 1
+    assert detector.approved_change_log[0]["event_name"] == "TerminateInstances"

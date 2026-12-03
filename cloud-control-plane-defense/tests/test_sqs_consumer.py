@@ -584,7 +584,9 @@ def test_sqs_consumer_suppresses_replay_after_restart(tmp_path):
     assert len(alert_path.read_text().splitlines()) == 3
 
 
-def test_sqs_consumer_does_not_suppress_different_event_with_same_id(tmp_path):
+def test_sqs_consumer_rejects_different_event_with_same_id(tmp_path):
+    import pytest
+
     sqs = FakeSQS()
     detector = CloudControlPlaneDetector()
     state_path = tmp_path / "state.json"
@@ -594,22 +596,27 @@ def test_sqs_consumer_does_not_suppress_different_event_with_same_id(tmp_path):
     sqs_consumer.process_sqs_message(
         sqs, QUEUE_URL, original, detector, state_path, alert_path,
     )
+    alerts_before = alert_path.read_text().splitlines()
+    detector_ids_before = set(detector._seen_ids)
+    deleted_before = len(sqs.deleted)
 
     collision = make_message("collision-event")
     payload = json.loads(collision["Body"])
     payload["detail"]["requestParameters"]["roleName"] = "different-role"
     collision["Body"] = json.dumps(payload)
 
-    result = sqs_consumer.process_sqs_message(
-        sqs, QUEUE_URL, collision, detector, state_path, alert_path,
-    )
+    with pytest.raises(ValueError, match="Event ID collision"):
+        sqs_consumer.process_sqs_message(
+            sqs, QUEUE_URL, collision, detector, state_path, alert_path,
+        )
 
-    assert result["alert_count"] == 1
-    assert result["acknowledged"] is True
-    assert len(alert_path.read_text().splitlines()) == 2
+    assert alert_path.read_text().splitlines() == alerts_before
+    assert set(detector._seen_ids) == detector_ids_before
+    assert len(sqs.deleted) == deleted_before
 
 
-def test_event_ledger_expires_records_after_retention_window(tmp_path):
+
+def test_event_ledger_retains_records_beyond_fourteen_days(tmp_path):
     import sqlite3
     import time
 
@@ -617,7 +624,7 @@ def test_event_ledger_expires_records_after_retention_window(tmp_path):
     ledger_path = sqs_consumer._event_ledger_path(state_path)
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
 
-    identity = ("expired-event", "a" * 64)
+    identity = ("retained-event", "a" * 64)
 
     with sqlite3.connect(ledger_path) as connection:
         connection.execute(
@@ -632,7 +639,15 @@ def test_event_ledger_expires_records_after_retention_window(tmp_path):
             (*identity, int(time.time()) - (15 * 24 * 60 * 60)),
         )
 
-    assert sqs_consumer._ledger_contains(state_path, identity) is False
+    assert sqs_consumer._ledger_contains(state_path, identity) is True
+
+    with sqlite3.connect(ledger_path) as connection:
+        rows = connection.execute(
+            "SELECT event_id, fingerprint FROM processed_events"
+        ).fetchall()
+
+    assert rows == [identity]
+
 
 
 def test_event_ledger_migrates_legacy_schema_without_losing_records(tmp_path):
@@ -697,3 +712,81 @@ def test_consumer_process_lock_releases_after_context_exit(
     # A later consumer can acquire the same lock after release.
     with sqs_consumer.consumer_process_lock():
         assert lock_path.exists()
+
+def test_sensitive_role_callers_uses_localstack_default(monkeypatch):
+    monkeypatch.delenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", raising=False)
+
+    assert sqs_consumer._load_sensitive_role_callers() == {
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-production": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"
+        ]
+    }
+
+
+def test_sensitive_role_callers_accepts_environment_override(monkeypatch):
+    custom_config = {
+        "arn:aws:iam::123456789012:role/production": [
+            "arn:aws:iam::123456789012:role/deployment"
+        ]
+    }
+    monkeypatch.setenv(
+        "CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS",
+        json.dumps(custom_config),
+    )
+
+    assert sqs_consumer._load_sensitive_role_callers() == custom_config
+
+
+def test_sensitive_role_callers_rejects_invalid_json(monkeypatch):
+    monkeypatch.setenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", "{invalid")
+
+    with pytest.raises(json.JSONDecodeError):
+        sqs_consumer._load_sensitive_role_callers()
+
+
+@pytest.mark.parametrize("raw_config", ['[]', '"not-an-object"', 'null', '42'])
+def test_sensitive_role_callers_rejects_non_object_json(monkeypatch, raw_config):
+    monkeypatch.setenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", raw_config)
+
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        sqs_consumer._load_sensitive_role_callers()
+
+
+
+def test_expected_role_callers_uses_localstack_default(monkeypatch):
+    monkeypatch.delenv("CCPD_EXPECTED_ROLE_CALLERS", raising=False)
+
+    assert sqs_consumer._load_expected_role_callers() == {
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"
+        ],
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-production": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"
+        ],
+    }
+
+
+def test_expected_role_callers_accepts_environment_override(monkeypatch):
+    custom_config = {
+        "arn:aws:iam::123456789012:role/production": [
+            "arn:aws:iam::123456789012:role/deployment"
+        ]
+    }
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", json.dumps(custom_config))
+
+    assert sqs_consumer._load_expected_role_callers() == custom_config
+
+
+def test_expected_role_callers_rejects_invalid_json(monkeypatch):
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", "{invalid")
+
+    with pytest.raises(json.JSONDecodeError):
+        sqs_consumer._load_expected_role_callers()
+
+
+@pytest.mark.parametrize("raw_config", ['[]', '"not-an-object"', 'null', '42'])
+def test_expected_role_callers_rejects_non_object_json(monkeypatch, raw_config):
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", raw_config)
+
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        sqs_consumer._load_expected_role_callers()

@@ -1,0 +1,649 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic EventBridge envelopes containing CloudTrail-shaped events for Phase 3 adversary-matrix replay. These are test fixtures, not evidence of activity in a real AWS account.",
+  "scenarios": [
+    {
+      "technique": "T1098.003",
+      "name": "Additional Cloud Roles",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-1098-003",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.iam",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-1098-003",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "iam.amazonaws.com",
+            "eventName": "AttachRolePolicy",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "roleName": "target-role",
+              "policyArn": "arn:aws:iam::aws:policy/AdministratorAccess"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "watcher_eligible": true,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1548.005",
+      "name": "Temporary Elevated Cloud Access",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1548-1",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.sts",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1548-1",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "sts.amazonaws.com",
+            "eventName": "AssumeRole",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "roleArn": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"
+            },
+            "responseElements": {
+              "assumedRoleUser": {
+                "arn": "arn:aws:sts::000000000000:assumed-role/cloud-control-plane-defense-developer/p3-developer"
+              }
+            }
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1548-2",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.sts",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:01Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1548-2",
+            "eventTime": "2026-12-02T10:00:01Z",
+            "eventSource": "sts.amazonaws.com",
+            "eventName": "AssumeRole",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "AssumedRole",
+              "arn": "arn:aws:sts::000000000000:assumed-role/cloud-control-plane-defense-developer/p3-developer",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "roleArn": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"
+            },
+            "responseElements": {
+              "assumedRoleUser": {
+                "arn": "arn:aws:sts::000000000000:assumed-role/cloud-control-plane-defense-cicd/p3-cicd"
+              }
+            }
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1548-3",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.sts",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:02Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1548-3",
+            "eventTime": "2026-12-02T10:00:02Z",
+            "eventSource": "sts.amazonaws.com",
+            "eventName": "AssumeRole",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "AssumedRole",
+              "arn": "arn:aws:sts::000000000000:assumed-role/cloud-control-plane-defense-cicd/p3-cicd",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "roleArn": "arn:aws:iam::000000000000:role/cloud-control-plane-defense-production"
+            },
+            "responseElements": {
+              "assumedRoleUser": {
+                "arn": "arn:aws:sts::000000000000:assumed-role/cloud-control-plane-defense-production/p3-production"
+              }
+            }
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "role_assumption": 3,
+        "privileged_role_chain": 1
+      },
+      "watcher_eligible": true,
+      "coverage": "partial_project_specific_heuristic"
+    },
+    {
+      "technique": "T1078.004",
+      "name": "Cloud Accounts",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1078-004",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.sts",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1078-004",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "sts.amazonaws.com",
+            "eventName": "AssumeRole",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "roleArn": "arn:aws:iam::000000000000:role/ordinary-role"
+            },
+            "responseElements": {
+              "assumedRoleUser": {
+                "arn": "arn:aws:sts::000000000000:assumed-role/ordinary-role/p3-valid-account"
+              }
+            }
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "role_assumption": 1
+      },
+      "watcher_eligible": false,
+      "coverage": "telemetry_only"
+    },
+    {
+      "technique": "T1685.002",
+      "name": "Disable or Modify Cloud Log",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1685-002",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.cloudtrail",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1685-002",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "cloudtrail.amazonaws.com",
+            "eventName": "StopLogging",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "name": "organization-trail"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "defense_evasion": 1
+      },
+      "watcher_eligible": true,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1686.001",
+      "name": "Cloud Firewall",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-T1686-001",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.ec2",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-T1686-001",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "ec2.amazonaws.com",
+            "eventName": "AuthorizeSecurityGroupIngress",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "groupId": "sg-phase3",
+              "ipPermissions": [
+                {
+                  "ipProtocol": "tcp",
+                  "fromPort": 22,
+                  "toPort": 22,
+                  "ipRanges": [
+                    {
+                      "cidrIp": "0.0.0.0/0"
+                    }
+                  ]
+                }
+              ]
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "cloud_firewall_public_ingress": 1
+      },
+      "watcher_eligible": false,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1578.003",
+      "name": "Delete Cloud Instance",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-T1578-003",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.ec2",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-T1578-003",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "ec2.amazonaws.com",
+            "eventName": "TerminateInstances",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "instancesSet": {
+                "items": [
+                  {
+                    "instanceId": "i-phase3"
+                  }
+                ]
+              }
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "cloud_instance_termination": 1
+      },
+      "watcher_eligible": false,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1136.003",
+      "name": "Cloud Account",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-T1136-003",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.iam",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-T1136-003",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "iam.amazonaws.com",
+            "eventName": "CreateUser",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "userName": "phase3-persistence-user"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "iam_account_creation": 1
+      },
+      "watcher_eligible": false,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1098.004",
+      "name": "SSH Authorized Keys",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-T1098-004",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.ec2-instance-connect",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-T1098-004",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "ec2-instance-connect.amazonaws.com",
+            "eventName": "SendSSHPublicKey",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "instanceId": "i-0123456789abcdef0",
+              "osUser": "ec2-user",
+              "SSHKey": {
+                "publicKey": "ssh-ed25519 AAAAphase3fixture"
+              }
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "ssh_public_key_delivery": 1
+      },
+      "watcher_eligible": false,
+      "coverage": "detected_proxy_event"
+    },
+    {
+      "technique": "T1555.006",
+      "name": "Cloud Secrets Management Stores",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1555-0",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.secretsmanager",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1555-0",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "secretsmanager.amazonaws.com",
+            "eventName": "GetSecretValue",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "secretId": "phase3-secret-a"
+            },
+            "responseElements": {}
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1555-1",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.secretsmanager",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:01Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1555-1",
+            "eventTime": "2026-12-02T10:00:01Z",
+            "eventSource": "secretsmanager.amazonaws.com",
+            "eventName": "GetSecretValue",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "secretId": "phase3-secret-b"
+            },
+            "responseElements": {}
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1555-2",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.secretsmanager",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:02Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1555-2",
+            "eventTime": "2026-12-02T10:00:02Z",
+            "eventSource": "secretsmanager.amazonaws.com",
+            "eventName": "GetSecretValue",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "secretId": "phase3-secret-c"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "secret_enumeration_burst": 1
+      },
+      "watcher_eligible": true,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1110.003",
+      "name": "Password Spraying",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1110-0",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.signin",
+          "account": "000000000000",
+          "time": "2026-12-02T10:01:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1110-0",
+            "eventTime": "2026-12-02T10:01:00Z",
+            "eventSource": "signin.amazonaws.com",
+            "eventName": "ConsoleLogin",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "userName": "spray-target-0",
+              "accountId": "000000000000"
+            },
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
+            "responseElements": {
+              "ConsoleLogin": "Failure"
+            },
+            "errorMessage": "Failed authentication"
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1110-1",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.signin",
+          "account": "000000000000",
+          "time": "2026-12-02T10:01:01Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1110-1",
+            "eventTime": "2026-12-02T10:01:01Z",
+            "eventSource": "signin.amazonaws.com",
+            "eventName": "ConsoleLogin",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "userName": "spray-target-1",
+              "accountId": "000000000000"
+            },
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
+            "responseElements": {
+              "ConsoleLogin": "Failure"
+            },
+            "errorMessage": "Failed authentication"
+          }
+        },
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1110-2",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.signin",
+          "account": "000000000000",
+          "time": "2026-12-02T10:01:02Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1110-2",
+            "eventTime": "2026-12-02T10:01:02Z",
+            "eventSource": "signin.amazonaws.com",
+            "eventName": "ConsoleLogin",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "userName": "spray-target-2",
+              "accountId": "000000000000"
+            },
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
+            "responseElements": {
+              "ConsoleLogin": "Failure"
+            },
+            "errorMessage": "Failed authentication"
+          }
+        }
+      ],
+      "expected_alert_counts": {"password_spraying": 1},
+      "watcher_eligible": false,
+      "coverage": "detected"
+    },
+    {
+      "technique": "T1552.001",
+      "name": "Credentials In Files",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1552-001",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.s3",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1552-001",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "s3.amazonaws.com",
+            "eventName": "GetObject",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "bucketName": "phase3-fixture-bucket",
+              "key": "incident-simulation/config/.env"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {"credential_file_access": 1},
+      "watcher_eligible": false,
+      "coverage": "credential_file_access_detected_containment_ineligible"
+    },
+    {
+      "technique": "T1098.001",
+      "name": "Additional Cloud Credentials",
+      "events": [
+        {
+          "version": "0",
+          "id": "phase3-envelope-p3-t1098-001",
+          "detail-type": "AWS API Call via CloudTrail",
+          "source": "aws.iam",
+          "account": "000000000000",
+          "time": "2026-12-02T10:00:00Z",
+          "region": "eu-north-1",
+          "resources": [],
+          "detail": {
+            "eventID": "p3-t1098-001",
+            "eventTime": "2026-12-02T10:00:00Z",
+            "eventSource": "iam.amazonaws.com",
+            "eventName": "CreateAccessKey",
+            "recipientAccountId": "000000000000",
+            "userIdentity": {
+              "type": "IAMUser",
+              "arn": "arn:aws:iam::000000000000:user/phase3-operator",
+              "accountId": "000000000000"
+            },
+            "requestParameters": {
+              "userName": "other-user"
+            },
+            "responseElements": {}
+          }
+        }
+      ],
+      "expected_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "watcher_eligible": true,
+      "coverage": "detected"
+    }
+  ]
+}

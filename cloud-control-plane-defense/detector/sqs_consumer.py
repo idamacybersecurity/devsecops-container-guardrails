@@ -36,7 +36,6 @@ CONSUMER_LOCK_PATH = (
 
 LOGGER = logging.getLogger("cloud_control_plane.sqs_consumer")
 
-EVENT_LEDGER_RETENTION_SECONDS = 14 * 24 * 60 * 60
 
 
 @contextmanager
@@ -233,43 +232,106 @@ def _event_ledger_path(state_path: str | Path) -> Path:
 
 
 def _prepare_event_ledger(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS processed_events ("
-        "event_id TEXT NOT NULL, fingerprint TEXT NOT NULL, "
-        "processed_at INTEGER NOT NULL, "
-        "PRIMARY KEY (event_id, fingerprint))"
-    )
+    """Create or safely migrate the permanent one-ID/one-fingerprint ledger."""
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        exists = connection.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'processed_events'"
+        ).fetchone()
 
-    columns = {
-        row[1]
-        for row in connection.execute(
-            "PRAGMA table_info(processed_events)"
-        )
-    }
+        if not exists:
+            connection.execute(
+                "CREATE TABLE processed_events ("
+                "event_id TEXT PRIMARY KEY NOT NULL, "
+                "fingerprint TEXT NOT NULL, "
+                "processed_at INTEGER NOT NULL)"
+            )
+            connection.commit()
+            return
 
-    if "processed_at" not in columns:
+        columns = {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(processed_events)"
+            )
+        }
+        if not {"event_id", "fingerprint"}.issubset(columns):
+            raise RuntimeError(
+                "Unrecognized event ledger schema; refusing migration"
+            )
+
+        if "processed_at" not in columns:
+            connection.execute(
+                "ALTER TABLE processed_events "
+                "ADD COLUMN processed_at INTEGER"
+            )
+            connection.execute(
+                "UPDATE processed_events SET processed_at = ? "
+                "WHERE processed_at IS NULL",
+                (int(time.time()),),
+            )
+
+        conflicts = connection.execute(
+            "SELECT event_id, COUNT(DISTINCT fingerprint) "
+            "FROM processed_events GROUP BY event_id "
+            "HAVING COUNT(DISTINCT fingerprint) > 1 LIMIT 5"
+        ).fetchall()
+        if conflicts:
+            raise RuntimeError(
+                "Event ledger contains conflicting fingerprints for "
+                f"event IDs {[row[0] for row in conflicts]}; "
+                "manual review required"
+            )
+
+        primary_key = [
+            row[1]
+            for row in sorted(
+                (row for row in connection.execute(
+                    "PRAGMA table_info(processed_events)"
+                ) if row[5]),
+                key=lambda row: row[5],
+            )
+        ]
+
+        if primary_key == ["event_id"]:
+            connection.commit()
+            return
+
+        if primary_key != ["event_id", "fingerprint"]:
+            raise RuntimeError(
+                "Unsupported event ledger primary key; refusing migration"
+            )
+
         connection.execute(
-            "ALTER TABLE processed_events "
-            "ADD COLUMN processed_at INTEGER"
+            "CREATE TABLE processed_events_new ("
+            "event_id TEXT PRIMARY KEY NOT NULL, "
+            "fingerprint TEXT NOT NULL, "
+            "processed_at INTEGER NOT NULL)"
         )
         connection.execute(
-            "UPDATE processed_events SET processed_at = ? "
-            "WHERE processed_at IS NULL",
-            (int(time.time()),),
+            "INSERT INTO processed_events_new "
+            "(event_id, fingerprint, processed_at) "
+            "SELECT event_id, fingerprint, MAX(processed_at) "
+            "FROM processed_events GROUP BY event_id, fingerprint"
         )
+        connection.execute("DROP TABLE processed_events")
+        connection.execute(
+            "ALTER TABLE processed_events_new RENAME TO processed_events"
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
 
 
-def _expire_event_ledger(connection: sqlite3.Connection) -> None:
-    cutoff = int(time.time()) - EVENT_LEDGER_RETENTION_SECONDS
-    connection.execute(
-        "DELETE FROM processed_events WHERE processed_at < ?",
-        (cutoff,),
-    )
+
 
 
 def _ledger_contains(
     state_path: str | Path, identity: tuple[str, str] | None
 ) -> bool:
+    """Return exact replay status and reject event-ID fingerprint collisions."""
     if identity is None:
         return False
 
@@ -278,21 +340,25 @@ def _ledger_contains(
 
     with closing(sqlite3.connect(path)) as connection:
         _prepare_event_ledger(connection)
-        _expire_event_ledger(connection)
         row = connection.execute(
-            "SELECT 1 FROM processed_events "
-            "WHERE event_id = ? AND fingerprint = ?",
-            identity,
+            "SELECT fingerprint FROM processed_events WHERE event_id = ?",
+            (identity[0],),
         ).fetchone()
-        connection.commit()
 
     path.chmod(0o600)
-    return row is not None
+    if row is None:
+        return False
+    if row[0] != identity[1]:
+        raise ValueError(
+            "Event ID collision in SQS ledger: payload fingerprint differs"
+        )
+    return True
 
 
 def _record_ledger_event(
     state_path: str | Path, identity: tuple[str, str] | None
 ) -> None:
+    """Persist an event ID exactly once with its immutable fingerprint."""
     if identity is None:
         return
 
@@ -302,12 +368,22 @@ def _record_ledger_event(
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA synchronous = FULL")
         _prepare_event_ledger(connection)
-        _expire_event_ledger(connection)
-        connection.execute(
-            "INSERT OR IGNORE INTO processed_events "
-            "(event_id, fingerprint, processed_at) VALUES (?, ?, ?)",
-            (*identity, int(time.time())),
-        )
+        existing = connection.execute(
+            "SELECT fingerprint FROM processed_events WHERE event_id = ?",
+            (identity[0],),
+        ).fetchone()
+
+        if existing is not None:
+            if existing[0] != identity[1]:
+                raise ValueError(
+                    "Event ID collision while recording SQS ledger entry"
+                )
+        else:
+            connection.execute(
+                "INSERT INTO processed_events "
+                "(event_id, fingerprint, processed_at) VALUES (?, ?, ?)",
+                (*identity, int(time.time())),
+            )
         connection.commit()
 
     path.chmod(0o600)
@@ -411,6 +487,32 @@ def build_sqs_client():
     )
 
 
+def _load_sensitive_role_callers() -> dict[str, list[str]]:
+    raw_config = os.environ.get(
+        "CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS",
+        '{"arn:aws:iam::000000000000:role/cloud-control-plane-defense-production":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"]}',
+    )
+    config = json.loads(raw_config)
+    if not isinstance(config, dict):
+        raise ValueError("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS must be a JSON object")
+    return config
+
+
+def _load_expected_role_callers() -> dict[str, list[str]]:
+    raw_config = os.environ.get(
+        "CCPD_EXPECTED_ROLE_CALLERS",
+        '{"arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"],'
+        '"arn:aws:iam::000000000000:role/cloud-control-plane-defense-production":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"]}',
+    )
+    config = json.loads(raw_config)
+    if not isinstance(config, dict):
+        raise ValueError("CCPD_EXPECTED_ROLE_CALLERS must be a JSON object")
+    return config
+
+
 def _run_consumer_unlocked(
     queue_url: str,
     state_path: Path,
@@ -422,6 +524,9 @@ def _run_consumer_unlocked(
     validate_queue_url(queue_url)
 
     sqs = build_sqs_client()
+    sensitive_role_callers = _load_sensitive_role_callers()
+    expected_role_callers = _load_expected_role_callers()
+
     detector = CloudControlPlaneDetector(
         enumeration_window_seconds=int(
             os.environ.get("CCPD_ENUMERATION_WINDOW_SECONDS", "30")
@@ -429,6 +534,8 @@ def _run_consumer_unlocked(
         enumeration_threshold=int(
             os.environ.get("CCPD_ENUMERATION_THRESHOLD", "3")
         ),
+        sensitive_role_callers=sensitive_role_callers,
+        expected_role_callers=expected_role_callers,
     )
 
     if state_path.exists():

@@ -98,6 +98,22 @@ event-time-to-verified interval. The aligned result is therefore a
 controlled comparison, not the representative performance headline.
 Neither run demonstrates a universal sub-second response guarantee.
 
+#### Historical results (30 November 2026)
+
+Three native benchmark files from 30 November 2026 remain in
+`evidence/results/native-eventtime/`. They were produced on a working tree
+with uncommitted changes (labelled dirty), so they are not used as the
+headline. They recorded 5/10 and 6/10 under one second on two unaligned
+batches (medians 0.994 s and 0.918 s) and 10/10 on one aligned batch (median
+0.439 s). Each file records the SHA-256 prefix of the benchmark script in the
+working tree: `d964568dd552` (matches the script committed at 8091467) for the
+aligned and screenshot files, and `46f00949316b` (matches the script committed
+at c00699d) for the unaligned file. The files remain labelled dirty.
+
+The 2 December runs are slower in the stages after the event. Median
+event-to-logged time rose from 0.916 s to 2.997 s and median responder
+execution from 0.242 s to 1.168 s. The cause has not been determined.
+
 Both runs recorded verified quarantine in 10/10 attempts. Authorization
 was denied in 10/10 checks, while credential authentication was denied
 in 0/10 checks. Authorization denial must not be described as immediate

@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "seed": 20261203,
+  "evaluation_unit": "independent event sequence",
+  "evaluation_scope": "limited fixture evaluation; not a production performance estimate",
+  "positive_ground_truth_rule": "Only fixture scenarios with coverage='detected' and a non-empty expected_alert_counts map are positive cases.",
+  "security_alert_rule": "severity HIGH or CRITICAL; INFO excluded",
+  "time_metric_definition": "Monotonic elapsed time from first event submission in a sequence to the first HIGH/CRITICAL alert. Local detector processing only; excludes CloudTrail delivery, queues, watcher and SOAR.",
+  "attack_cases": 4,
+  "excluded_matrix_scenarios": [
+    {
+      "technique": "T1548.005",
+      "name": "Temporary Elevated Cloud Access",
+      "coverage": "partial_project_specific_heuristic",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1078.004",
+      "name": "Cloud Accounts",
+      "coverage": "telemetry_only",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1686.001",
+      "name": "Cloud Firewall",
+      "coverage": "not_detected",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1578.003",
+      "name": "Delete Cloud Instance",
+      "coverage": "not_detected",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1136.003",
+      "name": "Cloud Account",
+      "coverage": "not_detected",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1098.004",
+      "name": "SSH Authorized Keys",
+      "coverage": "not_detected_proxy_event",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1110.003",
+      "name": "Password Spraying",
+      "coverage": "weak_indicator_not_detected",
+      "reason": "Not labelled as a confirmed detected positive case"
+    },
+    {
+      "technique": "T1552.001",
+      "name": "Credentials In Files",
+      "coverage": "weak_indicator_not_detected",
+      "reason": "Not labelled as a confirmed detected positive case"
+    }
+  ],
+  "benign_cases": 1000,
+  "events_per_benign_case": 5,
+  "benign_event_count": 5000,
+  "benign_workload_diversity": {
+    "signature_definition": "ordered API operation and event source; request parameter values excluded",
+    "unique_sequences": 999,
+    "duplicate_sequences": 1,
+    "distinct_api_operations": 15,
+    "operation_counts": {
+      "DescribeEventBus": 333,
+      "DescribeKey": 328,
+      "DescribeTrails": 354,
+      "GetBucketLocation": 337,
+      "GetBucketVersioning": 350,
+      "GetEventSelectors": 334,
+      "GetKeyRotationStatus": 343,
+      "GetParameters": 313,
+      "GetRole": 339,
+      "GetSecretValue": 314,
+      "GetTrailStatus": 342,
+      "GetUser": 342,
+      "ListAliases": 312,
+      "ListBuckets": 309,
+      "ListUsers": 350
+    },
+    "secret_read_events": 314,
+    "maximum_secret_reads_per_sequence": 1
+  },
+  "benign_false_positive_cases": 0,
+  "benign_false_positive_detection_types": {},
+  "aggregate": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 0,
+    "tn": 1000,
+    "precision": 1.0,
+    "recall": 1.0,
+    "false_positive_rate": 0.0
+  },
+  "per_technique": [
+    {
+      "technique": "T1098.003",
+      "name": "Additional Cloud Roles",
+      "expected_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "observed_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.669887,
+      "false_positive_benign_sequences_by_detection_type": {
+        "iam_privilege_escalation": 0
+      }
+    },
+    {
+      "technique": "T1685.002",
+      "name": "Disable or Modify Cloud Log",
+      "expected_alert_counts": {
+        "defense_evasion": 1
+      },
+      "observed_alert_counts": {
+        "defense_evasion": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.07547,
+      "false_positive_benign_sequences_by_detection_type": {
+        "defense_evasion": 0
+      }
+    },
+    {
+      "technique": "T1555.006",
+      "name": "Cloud Secrets Management Stores",
+      "expected_alert_counts": {
+        "secret_enumeration_burst": 1
+      },
+      "observed_alert_counts": {
+        "secret_enumeration_burst": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.138722,
+      "false_positive_benign_sequences_by_detection_type": {
+        "secret_enumeration_burst": 0
+      }
+    },
+    {
+      "technique": "T1098.001",
+      "name": "Additional Cloud Credentials",
+      "expected_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "observed_alert_counts": {
+        "iam_privilege_escalation": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.043376,
+      "false_positive_benign_sequences_by_detection_type": {
+        "iam_privilege_escalation": 0
+      }
+    }
+  ],
+  "local_time_to_first_security_alert_ms": {
+    "samples": 4,
+    "median": 0.107096,
+    "p95": 0.669887
+  },
+  "benign_event_processing_latency_ms": {
+    "samples": 5000,
+    "median": 0.0186495,
+    "p95": 0.04114
+  },
+  "fixture_sha256": "617e3efd71eae21bd68e04c991387640a5b119bdb8730b36bab4a7ce155e86ca"
+}

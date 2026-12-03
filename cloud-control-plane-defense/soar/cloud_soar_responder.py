@@ -87,14 +87,25 @@ class CloudSOARResponder:
         session_buffer_seconds: int = 30,
         clock: Any = None,
         revoke_chain_roles: bool = True,
+        protected_principals: list[str] | None = None,
     ):
         if not re.fullmatch(r"\d{12}", expected_account_id):
             raise ResponderError("configured_account_id_invalid")
         if not 0 <= session_buffer_seconds <= 300:
             raise ResponderError("session_buffer_out_of_range")
+        if protected_principals is None:
+            protected_principals = []
+        if not isinstance(protected_principals, list):
+            raise ResponderError("protected_principals_config_invalid")
+        for arn in protected_principals:
+            match = IAM_PRINCIPAL_RE.fullmatch(arn) if isinstance(arn, str) else None
+            if not match or match.group(2) != expected_account_id:
+                raise ResponderError("protected_principals_config_invalid")
+
         self.iam = iam_client
         self.account_id = expected_account_id
         self.break_glass = set(break_glass_principals or [])
+        self.protected_principals = set(protected_principals)
         self.deny_policy_name = deny_policy_name
         self.session_policy_name = session_policy_name
         self.session_buffer_seconds = session_buffer_seconds
@@ -196,6 +207,12 @@ class CloudSOARResponder:
 
         if resolved_arn in self.break_glass or caller_arn in self.break_glass:
             raise ResponderError("break_glass_principal_protected")
+
+        if (
+            resolved_arn in self.protected_principals
+            or caller_arn in self.protected_principals
+        ):
+            raise ResponderError("protected_principal_never_quarantined")
 
         return {
             "type": principal_type,
@@ -949,6 +966,7 @@ def main() -> int:
             iam_client=iam,
             expected_account_id=config["expected_account_id"],
             break_glass_principals=config.get("break_glass_principals", []),
+            protected_principals=config.get("protected_principals", []),
             deny_policy_name=config.get(
                 "deny_policy_name", "CCPDQuarantineDenyAll"
             ),

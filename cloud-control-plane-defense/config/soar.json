@@ -7,5 +7,6 @@
   "session_revocation_policy_name": "AWSRevokeOlderSessions",
   "session_revocation_buffer_seconds": 30,
   "localstack_endpoint": "http://127.0.0.1:4566",
-  "region": "eu-north-1"
+  "region": "eu-north-1",
+  "protected_principals": []
 }

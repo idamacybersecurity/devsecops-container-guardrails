@@ -88,6 +88,7 @@ def initialize_responder(config_path):
         break_glass_principals=config.get(
             "break_glass_principals", []
         ),
+        protected_principals=config.get("protected_principals", []),
         deny_policy_name=config.get(
             "deny_policy_name", "CCPDQuarantineDenyAll"
         ),

@@ -126,12 +126,13 @@ class FakeIAM:
         self.policies.pop(("user", UserName, PolicyName), None)
 
 
-def make_responder(iam=None, break_glass=None):
+def make_responder(iam=None, break_glass=None, protected=None):
     iam = iam or FakeIAM()
     responder = CloudSOARResponder(
         iam_client=iam,
         expected_account_id=ACCOUNT,
         break_glass_principals=break_glass or [],
+        protected_principals=protected or [],
         session_buffer_seconds=30,
         clock=lambda: FIXED_NOW,
     )
@@ -176,6 +177,68 @@ def test_break_glass_principal_is_protected():
     with pytest.raises(ResponderError, match="break_glass"):
         responder.plan(make_alert())
 
+    assert iam.mutations == []
+
+
+
+def test_configured_protected_role_blocks_assumed_role_session():
+    responder, iam = make_responder(protected=[ROLE_ARN])
+
+    with pytest.raises(
+        ResponderError, match="protected_principal_never_quarantined"
+    ):
+        responder.plan(make_alert(SESSION_ARN))
+
+    assert iam.mutations == []
+
+
+def test_configured_protected_user_is_never_quarantined():
+    responder, iam = make_responder(protected=[USER_ARN])
+
+    with pytest.raises(
+        ResponderError, match="protected_principal_never_quarantined"
+    ):
+        responder.plan(make_alert(USER_ARN))
+
+    assert iam.mutations == []
+
+
+def test_protected_principal_configuration_rejects_wrong_account():
+    with pytest.raises(
+        ResponderError, match="protected_principals_config_invalid"
+    ):
+        CloudSOARResponder(
+            iam_client=FakeIAM(),
+            expected_account_id=ACCOUNT,
+            protected_principals=[
+                "arn:aws:iam::111111111111:role/other-account-role"
+            ],
+        )
+
+
+def test_protected_principal_configuration_rejects_root_arn():
+    with pytest.raises(
+        ResponderError, match="protected_principals_config_invalid"
+    ):
+        CloudSOARResponder(
+            iam_client=FakeIAM(),
+            expected_account_id=ACCOUNT,
+            protected_principals=[ROOT_ARN],
+        )
+
+
+def test_user_dry_run_discovers_active_keys_without_mutations():
+    responder, iam = make_responder()
+    original_keys = [dict(item) for item in iam.keys]
+
+    result = responder.plan(make_alert(USER_ARN))
+
+    assert result["status"] == "DRY_RUN"
+    assert result["target"]["type"] == "user"
+    assert result["active_access_keys_discovered"] == 1
+    assert "deactivate_all_active_access_keys" in result["planned_actions"]
+    assert result["mutations_performed"] is False
+    assert iam.keys == original_keys
     assert iam.mutations == []
 
 

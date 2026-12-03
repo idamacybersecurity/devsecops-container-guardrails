@@ -735,6 +735,66 @@ Both were committed in `ef43f68`. This satisfies the source/script
 provenance record for these two new batches; it does not upgrade the
 provenance of the older 30 November runs.
 
+### Recorded script hashes in the 30 November files
+
+The three 30 November native benchmark files each record a SHA-256 prefix
+of the benchmark script as it was in the working tree. The aligned file and
+the screenshot file record `d964568dd552`, which equals the script committed
+at `8091467`. The unaligned file records `46f00949316b`, which equals the
+script committed at `c00699d`. The two committed versions differ only by the
+optional `--align-to-second` flag, which has no effect when it is not passed.
+The files remain labelled dirty, and this paragraph does not change their
+provenance status.
+
+### Slowdown of the 2 December native benchmark batches
+
+The 2 December clean batches are slower than the 30 November batches. For
+the unaligned batch the median event-to-verified time rose from 0.994 s to
+3.407 s, and 0/10 runs were under one second (5/10 and 6/10 on 30 November).
+The aligned batch reached 6/10 under one second with a median of 0.9825 s
+(10/10 and 0.439 s on 30 November). The target of at least 9/10 under one
+second is not met in either clean batch.
+
+| Median (s), unaligned | 30 Nov (dirty) | 2 Dec (efe7c2b) |
+|---|---:|---:|
+| event_to_verified_s | 0.994 | 3.407 |
+| event_to_logged_s | 0.916 | 2.997 |
+| responder_execution_s | 0.242 | 1.168 |
+| authorization_denial_seconds | 5.08 | 5.208 |
+
+The following were checked and do not explain the difference. The watcher
+poll interval is 0.05 s in both batches. The LocalStack version (2026.11.0,
+pro edition) and the persistence setting are the same. Between `d75b9e8` and
+`efe7c2b`, the files under scripts, soar, detector and config that run in
+this benchmark changed only in `scripts/auto_soar_watcher.py` (25 lines) and
+`soar/cloud_soar_responder.py` (13 lines). Both changes are fail-closed
+validation checks and add no wait, retry or API call. On 3 December no
+competing consumer or watcher was running and the host was idle (load average
+0.06). The end-of-batch load readings (0.31 on 30 November, 1.15 on
+2 December) are single samples and are not offered as a cause.
+
+One observation was not tested. The LocalStack instance holds about 7,000
+undelivered messages across the main security queue and four older test
+queues, and the main EventBridge rule delivers to all five. Whether this
+affects the benchmark was not tested. **The cause of the slowdown is not
+determined, and no controlled rerun was performed.**
+
+### Attempts ledger for Scenario 1 autonomous runs
+
+This table lists every attempt whose result files are committed in the
+repository.
+
+| Group | Commit | Runs | Counted | Reason |
+|---|---|---:|---|---|
+| Accepted | e2a9e6f | 2 | Yes | clean tree, all controls verified |
+| Accepted | 0329777 | 8 | Yes | clean tree, code identical to e2a9e6f |
+| Excluded | 523a86c | 10 | No | watcher read a stale shared checkpoint offset, no action taken (commit 64df472) |
+| Excluded | ef84029 | 4 | No | diagnostic runs, region mismatch and stale queue events (commit 82a4d28) |
+| Excluded | ef84029 | 1 | No | diagnostic run on a modified working tree (commit 82a4d28) |
+
+Accepted records are in `evidence/results/autonomous/`. Excluded records are
+in `evidence/results/autonomous-diagnostic/`.
+
 <!-- FIX5-DEC2026-END -->
 
 <!-- ZERO-COST-TRIAL-START -->

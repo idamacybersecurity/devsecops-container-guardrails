@@ -36,6 +36,15 @@ SUPPORTED_DETECTIONS = {
     "secret_enumeration",
     "secret_enumeration_burst",
     "privileged_role_chain",
+    "suspicious_sensitive_role_assumption",
+    "unexpected_cloud_role_assumption",
+    "cloud_firewall_public_ingress",
+    "cloud_firewall_modification",
+    "cloud_instance_termination",
+    "iam_account_creation",
+    "ssh_public_key_delivery",
+    "password_spraying",
+    "credential_file_access",
 }
 
 DENY_ALL_DOCUMENT = {
@@ -138,6 +147,19 @@ class CloudSOARResponder:
         metadata = alert.get("metadata", {})
         if not isinstance(metadata, dict):
             raise ResponderError("attribution_metadata_invalid")
+        if (
+            alert.get("detection_type") in {
+                "cloud_firewall_public_ingress",
+                "cloud_firewall_modification",
+                "cloud_instance_termination",
+                "iam_account_creation",
+                "ssh_public_key_delivery",
+                "password_spraying",
+                "credential_file_access",
+            }
+            or metadata.get("containment_eligible") is False
+        ):
+            raise ResponderError("containment_not_permitted_for_detection")
 
         if (
             metadata.get("attribution_ambiguous") is True

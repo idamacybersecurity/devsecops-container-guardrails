@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import pytest
 import sys
 from pathlib import Path
 
@@ -690,3 +691,21 @@ def test_action_log_fails_closed_if_anchor_write_crashes(
         RuntimeError, match="action_log_anchor_mismatch"
     ):
         watcher._read_verified_action_log(log_path)
+
+
+@pytest.mark.parametrize(
+    "detection_type",
+    [
+        "cloud_instance_termination",
+        "iam_account_creation",
+        "ssh_public_key_delivery",
+    ],
+)
+def test_detection_only_alerts_are_never_actionable(detection_type):
+    alert = {
+        "severity": "HIGH",
+        "detection_type": detection_type,
+        "metadata": {},
+    }
+    assert detection_type in watcher.SUPPORTED_DETECTIONS
+    assert watcher.actionable(alert) is False

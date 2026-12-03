@@ -43,6 +43,19 @@ def actionable(alert):
     if not isinstance(metadata, dict):
         return False
     if (
+        alert.get("detection_type") in {
+            "cloud_firewall_public_ingress",
+            "cloud_firewall_modification",
+            "cloud_instance_termination",
+            "iam_account_creation",
+            "ssh_public_key_delivery",
+            "password_spraying",
+            "credential_file_access",
+        }
+        or metadata.get("containment_eligible") is False
+    ):
+        return False
+    if (
         metadata.get("attribution_ambiguous") is True
         or metadata.get("attribution_unresolved") is True
     ):

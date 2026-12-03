@@ -1633,3 +1633,16 @@ def test_restore_rejects_orphaned_role_origins(tmp_path):
     restored = CloudControlPlaneDetector()
     with pytest.raises(ValueError, match="role_origins"):
         restored.restore_state(state_path)
+
+
+
+def test_approved_terraform_termination_is_suppressed_and_logged():
+    detector = CloudControlPlaneDetector(
+        approved_changes={TF_ROLE: {"TerminateInstances"}}
+    )
+    alerts = detector.process_event(
+        _event("TerminateInstances", "ec2.amazonaws.com", TF_SESSION)
+    )
+    assert alerts == []
+    assert len(detector.approved_change_log) == 1
+    assert detector.approved_change_log[0]["event_name"] == "TerminateInstances"

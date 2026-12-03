@@ -1052,3 +1052,171 @@ def test_exit_code_zero_for_successful_statuses(status):
 )
 def test_exit_code_nonzero_for_anything_else(result):
     assert exit_code_for(result) == 2
+
+def test_suspicious_sensitive_role_assumption_quarantines_originating_user():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="suspicious_sensitive_role_assumption",
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+    plan = responder.plan(alert)
+    assert plan["status"] == "DRY_RUN"
+    assert plan["detection_type"] == "suspicious_sensitive_role_assumption"
+    assert plan["target"]["type"] == "user"
+    assert plan["target"]["arn"] == USER_ARN
+    assert iam.mutations == []
+
+    result = responder.execute(alert)
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert result["target"]["type"] == "user"
+    assert result["target"]["arn"] == USER_ARN
+    assert "all_access_keys_inactive" in result["verified_controls"]
+    assert all(item["Status"] == "Inactive" for item in iam.keys)
+    assert ("put_user_policy", "ccpd-compromised-user", "CCPDQuarantineDenyAll") in iam.mutations
+    assert ("put_user_policy", "ccpd-compromised-user", "AWSRevokeOlderSessions") in iam.mutations
+    assert not any(item[0] == "put_role_policy" for item in iam.mutations)
+
+
+
+def test_unexpected_cloud_role_assumption_quarantines_originating_user():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="unexpected_cloud_role_assumption",
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+
+    plan = responder.plan(alert)
+    assert plan["status"] == "DRY_RUN"
+    assert plan["detection_type"] == "unexpected_cloud_role_assumption"
+    assert plan["target"]["type"] == "user"
+    assert plan["target"]["arn"] == USER_ARN
+    assert iam.mutations == []
+
+    result = responder.execute(alert)
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert result["target"]["type"] == "user"
+    assert result["target"]["arn"] == USER_ARN
+    assert "all_access_keys_inactive" in result["verified_controls"]
+    assert all(item["Status"] == "Inactive" for item in iam.keys)
+    assert ("put_user_policy", "ccpd-compromised-user", "CCPDQuarantineDenyAll") in iam.mutations
+    assert ("put_user_policy", "ccpd-compromised-user", "AWSRevokeOlderSessions") in iam.mutations
+    assert not any(item[0] == "put_role_policy" for item in iam.mutations)
+
+
+def test_unexpected_cloud_role_assumption_with_ambiguous_attribution_is_refused():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="unexpected_cloud_role_assumption",
+        originating_principal_arn=None,
+        quarantine_principal_arn=None,
+    )
+    alert["metadata"]["attribution_ambiguous"] = True
+
+    with pytest.raises(ResponderError, match="principal_attribution_not_safe"):
+        responder.plan(alert)
+
+    assert iam.mutations == []
+
+
+@pytest.mark.parametrize(
+    "detection_type",
+    [
+        "cloud_firewall_public_ingress",
+        "cloud_firewall_modification",
+        "cloud_instance_termination",
+        "iam_account_creation",
+    ],
+)
+def test_detection_only_alerts_are_not_quarantined(detection_type):
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type=detection_type,
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+    with pytest.raises(
+        ResponderError, match="containment_not_permitted_for_detection"
+    ):
+        responder.plan(alert)
+
+    assert iam.mutations == []
+
+
+
+def test_ssh_public_key_delivery_is_explicitly_rejected_for_containment():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="ssh_public_key_delivery",
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+    alert["metadata"] = {}
+
+    with pytest.raises(
+        ResponderError, match="containment_not_permitted_for_detection"
+    ):
+        responder.plan(alert)
+
+    assert iam.mutations == []
+
+
+def test_credential_file_access_is_explicitly_rejected_for_containment():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="credential_file_access",
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+    alert["metadata"] = {"containment_eligible": True}
+
+    with pytest.raises(
+        ResponderError, match="containment_not_permitted_for_detection"
+    ):
+        responder.plan(alert)
+
+    assert iam.mutations == []
+
+
+@pytest.mark.parametrize(
+    "detection_type",
+    ["cloud_firewall_public_ingress", "cloud_firewall_modification", "cloud_instance_termination"],
+)
+def test_cloud_firewall_ambiguous_attribution_is_refused(detection_type):
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type=detection_type,
+        originating_principal_arn=None,
+        quarantine_principal_arn=None,
+    )
+    alert["metadata"]["attribution_ambiguous"] = True
+
+    with pytest.raises(ResponderError):
+        responder.plan(alert)
+
+    assert iam.mutations == []
+
+def test_password_spraying_is_explicitly_rejected_for_containment():
+    responder, iam = make_responder()
+    alert = make_alert(
+        caller_arn=SESSION_ARN,
+        detection_type="password_spraying",
+        originating_principal_arn=USER_ARN,
+        quarantine_principal_arn=USER_ARN,
+    )
+    alert["metadata"] = {}
+
+    with pytest.raises(
+        ResponderError, match="containment_not_permitted_for_detection"
+    ):
+        responder.plan(alert)
+
+    assert iam.mutations == []

@@ -440,6 +440,29 @@ The Terraform policy validation includes compliant and adversarial fixtures, wit
 
 The cloud-control-plane work also includes regression coverage for identity and attribution bypass attempts.
 
+**Phase 3 detection coverage**
+
+Phase 3 extends the detector with eight MITRE ATT&CK for Cloud-aligned detection areas:
+
+| Detection area | Behavior covered |
+|---|---|
+| T1548.005 – Temporary Elevated Cloud Access | Privileged AssumeRole-chain activity identified through the project's role-path heuristic |
+| T1078.004 – Cloud Account Access | Successful role assumptions checked against configured expected caller relationships, with originating-user attribution |
+| T1686.001 – Cloud Firewall Modification | Detects security-group ingress, egress, and rule modifications. Unrestricted public ingress through AuthorizeSecurityGroupIngress or ModifySecurityGroupRules is HIGH; unrestricted egress and other supported modifications are MEDIUM. |
+| T1578.003 – Cloud Instance Termination | Cloud instance termination activity |
+| T1136.003 – IAM User Creation | Successful and attempted IAM user creation |
+| T1098.004 – SSH Public-Key Delivery | EC2 Instance Connect SendSSHPublicKey attempts and outcomes, including instance and OS username attribution |
+| T1110.003 – Password Spraying | Failed AWS ConsoleLogin attempts involving distinct usernames from the same source IP and account |
+| T1552.001 – Credentials in Files | Successful S3 reads of objects whose filenames match configured credential-oriented patterns |
+
+The T1548.005 classification uses a project-specific role-path heuristic; it does not evaluate effective IAM permissions or represent comprehensive privilege-escalation coverage. The T1098.004 event records temporary EC2 Instance Connect public-key delivery, not proof of persistent modification to an instance's authorized_keys file.
+
+The Phase 3 regression suite completed with **383 tests passing**. This is a test-suite result, not a claim that every detection has been validated against native AWS production traffic.
+
+Containment eligibility is deliberately limited. The EC2 Instance Connect public-key delivery, password-spraying, and credential-file-access detections are marked ineligible for automatic containment; the watcher and SOAR responder reject these alerts for automated quarantine. The credential-file detector records a category and SHA-256 fingerprint rather than exposing the object key. A filename match indicates a potentially sensitive target, not proof that the object contained usable credentials.
+
+Password-spraying detection correlates failed AWS ConsoleLogin events by valid source IP and account, using distinct usernames within a configurable time window. It does not establish that any attempted password was correct or that an account was compromised.
+
 **Cost boundary:** The documented target for this environment is $0.00 in AWS service spend, using the existing host, open-source components, and the free LocalStack tier. AWS services are emulated locally; this should not be confused with a production AWS deployment.
 
 ---
@@ -459,7 +482,7 @@ Testing is an important part of the project. The work uses several forms of vali
 | Runtime security | Tetragon event capture and policy enforcement |
 | Automated response | Regression tests and live container quarantine |
 | AI security | Adversarial tool-access and output-DLP tests |
-| Cloud security | Detection, containment, rollback, and bypass regression tests |
+| Cloud security | Eight Phase 3 detection areas, containment-eligibility checks, and regression tests (383 passed) |
 | Resilience | Controlled outages, restoration, and recovery measurements |
 
 Evidence is retained through test outputs, runtime logs, JSON records, container inspection, policy results, and technical reports.
@@ -559,6 +582,8 @@ Important limitations include:
 8. **Cloud control-plane defense:** LocalStack provides a useful emulation environment but does not replace validation against every native AWS service behavior.
 9. **Cross-component integration:** some capabilities have been validated independently. Their combined behavior should not be assumed unless a corresponding end-to-end test demonstrates it.
 10. **Portability:** the original local TruffleHog pre-commit hook uses a Windows-specific binary path and requires portability improvements.
+
+11. **Phase 3 detection scope:** detections are based on the documented CloudTrail event types, fields, correlation windows, and filename patterns. They do not establish that every related attack technique will be detected, that a credential-looking file contains valid secrets, or that a detected attempt resulted in compromise. Three detection classes are explicitly excluded from automatic containment.
 
 Further work should prioritize repeatable admission-performance testing, expanded runtime resilience testing, additional end-to-end integration evidence, and portability improvements.
 

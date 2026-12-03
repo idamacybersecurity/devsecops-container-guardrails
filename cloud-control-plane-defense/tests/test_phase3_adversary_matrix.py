@@ -189,35 +189,150 @@ def test_t1685_002_disable_cloud_logging():
     assert actionable(alerts[0]) is True
 
 
-@pytest.mark.parametrize(("technique", "event_name", "event_source", "request_params"), [
-    ("T1686.001", "AuthorizeSecurityGroupIngress",
-     "ec2.amazonaws.com", {"groupId": "sg-phase3", "ipPermissions": []}),
-    ("T1578.003", "TerminateInstances",
-     "ec2.amazonaws.com", {"instancesSet": {"items": [{"instanceId": "i-phase3"}]}}),
-    ("T1136.003", "CreateUser",
-     "iam.amazonaws.com", {"userName": "phase3-persistence-user"}),
-    ("T1098.004", "SendSSHPublicKey",
-     "ec2-instance-connect.amazonaws.com",
-     {
-         "instanceId": "i-0123456789abcdef0",
-         "osUser": "ec2-user",
-         "SSHKey": {"publicKey": "ssh-ed25519 AAAAphase3fixture"},
-     }),
-])
-def test_cloudtrail_techniques_without_current_detector_coverage(
-    technique, event_name, event_source, request_params
-):
+def test_t1686_001_security_group_ingress_is_detected_without_quarantine():
     detector = CloudControlPlaneDetector()
     alerts = detector.process_event(make_event(
-        f"p3-{technique.replace('.', '-')}",
-        event_name,
-        event_source,
+        "p3-t1686-authorize-ingress",
+        "AuthorizeSecurityGroupIngress",
+        "ec2.amazonaws.com",
         caller_arn=USER_ARN,
         caller_type="IAMUser",
-        request=request_params,
+        request={
+            "groupId": "sg-phase3-test",
+            "ipPermissions": [{
+                "ipProtocol": "tcp",
+                "fromPort": 22,
+                "toPort": 22,
+                "ipRanges": [{"cidrIp": "0.0.0.0/0"}],
+            }],
+        },
+    ))
+
+    assert len(alerts) == 1
+    assert alerts[0]["detection_type"] == "cloud_firewall_public_ingress"
+    assert alerts[0]["severity"] == "HIGH"
+    assert alerts[0]["api_call_outcome"] == "SUCCEEDED"
+    assert actionable(alerts[0]) is False
+
+
+def test_t1686_001_failed_security_group_ingress_is_detected_as_attempt():
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-t1686-authorize-ingress-denied",
+        "AuthorizeSecurityGroupIngress",
+        "ec2.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={
+            "groupId": "sg-phase3-test",
+            "ipPermissions": [{
+                "ipProtocol": "tcp",
+                "fromPort": 22,
+                "toPort": 22,
+                "ipRanges": [{"cidrIp": "0.0.0.0/0"}],
+            }],
+        },
+        error_code="AccessDenied",
+    ))
+
+    assert len(alerts) == 1
+    assert alerts[0]["detection_type"] == "cloud_firewall_modification"
+    assert alerts[0]["api_call_outcome"] == "ATTEMPTED"
+    assert actionable(alerts[0]) is False
+
+
+def test_t1686_001_wrong_event_source_does_not_trigger_firewall_alert():
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-t1686-wrong-source",
+        "AuthorizeSecurityGroupIngress",
+        "iam.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
     ))
 
     assert alerts == []
+
+
+def test_t1136_003_iam_user_creation_is_detected_without_quarantine():
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-t1136-create-user",
+        "CreateUser",
+        "iam.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={"userName": "phase3-persistence-user"},
+        response={"user": {
+            "userName": "phase3-persistence-user",
+            "arn": "arn:aws:iam::000000000000:user/phase3-persistence-user",
+            "userId": "AIDAEXAMPLEPHASE3",
+        }},
+    ))
+
+    assert len(alerts) == 1
+    alert = alerts[0]
+    assert alert["detection_type"] == "iam_account_creation"
+    assert alert["severity"] == "MEDIUM"
+    assert alert["api_call_outcome"] == "SUCCEEDED"
+    assert alert["metadata"]["requested_username"] == "phase3-persistence-user"
+    assert alert["metadata"]["created_username"] == "phase3-persistence-user"
+    assert alert["metadata"]["created_user_arn"] == (
+        "arn:aws:iam::000000000000:user/phase3-persistence-user"
+    )
+    assert alert["metadata"]["created_user_id"] == "AIDAEXAMPLEPHASE3"
+    assert alert["metadata"]["containment_eligible"] is False
+    assert actionable(alert) is False
+
+
+def test_t1136_003_failed_iam_user_creation_is_recorded_as_attempt():
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-t1136-create-user-denied",
+        "CreateUser",
+        "iam.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={"userName": "phase3-denied-user"},
+        error_code="AccessDenied",
+    ))
+
+    assert len(alerts) == 1
+    alert = alerts[0]
+    assert alert["detection_type"] == "iam_account_creation"
+    assert alert["api_call_outcome"] == "ATTEMPTED"
+    assert alert["metadata"]["requested_username"] == "phase3-denied-user"
+    assert alert["metadata"]["containment_eligible"] is False
+    assert "created_username" not in alert["metadata"]
+    assert "created_user_arn" not in alert["metadata"]
+    assert "created_user_id" not in alert["metadata"]
+    assert actionable(alert) is False
+
+
+def test_t1098_004_send_ssh_public_key_is_detected_without_quarantine():
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-T1098-004",
+        "SendSSHPublicKey",
+        "ec2-instance-connect.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={
+            "instanceId": "i-0123456789abcdef0",
+            "osUser": "ec2-user",
+            "SSHKey": {"publicKey": "ssh-ed25519 AAAAphase3fixture"},
+        },
+    ))
+
+    assert len(alerts) == 1
+    alert = alerts[0]
+    assert alert["detection_type"] == "ssh_public_key_delivery"
+    assert alert["severity"] == "MEDIUM"
+    assert alert["api_call_outcome"] == "SUCCEEDED"
+    assert alert["metadata"]["instance_id"] == "i-0123456789abcdef0"
+    assert alert["metadata"]["os_username"] == "ec2-user"
+    assert alert["metadata"]["containment_eligible"] is False
+    assert "AAAAphase3fixture" not in str(alert)
 
 
 def test_t1555_006_cloud_secrets_enumeration():
@@ -246,28 +361,161 @@ def test_t1555_006_cloud_secrets_enumeration():
     assert actionable(matches[0]) is True
 
 
-def test_t1110_003_password_spraying_cloudtrail_probe_is_not_detected():
-    detector = CloudControlPlaneDetector()
-    alerts = []
+def _password_spray_event(
+    event_id, username, timestamp, source_ip="198.51.100.25",
+    account_id="000000000000", outcome="Failure",
+):
+    event = make_event(
+        event_id,
+        "ConsoleLogin",
+        "signin.amazonaws.com",
+        timestamp=timestamp,
+        caller_arn="",
+        caller_type="IAMUser",
+        response={"ConsoleLogin": outcome},
+    )
+    detail = event["detail"]
+    detail["sourceIPAddress"] = source_ip
+    detail["userIdentity"]["userName"] = username
+    detail["userIdentity"]["accountId"] = account_id
+    detail["recipientAccountId"] = account_id
+    event["account"] = account_id
+    return event
 
-    for index in range(3):
-        alerts.extend(detector.process_event(make_event(
-            f"p3-t1110-{index}",
-            "ConsoleLogin",
-            "signin.amazonaws.com",
-            timestamp=f"2026-12-02T10:01:0{index}Z",
-            caller_arn=(
-                f"arn:aws:iam::000000000000:user/spray-target-{index}"
-            ),
-            caller_type="IAMUser",
-            response={"ConsoleLogin": "Failure"},
-            error_code="Failed authentication",
+
+def test_t1110_003_password_spraying_detects_three_distinct_targets():
+    detector = CloudControlPlaneDetector()
+    observed = []
+
+    for index, username in enumerate(("target-a", "target-b", "target-c")):
+        observed.extend(detector.process_event(_password_spray_event(
+            f"p3-t1110-positive-{index}",
+            username,
+            f"2026-12-02T10:01:0{index}Z",
         )))
 
-    assert alerts == []
+    matches = [a for a in observed if a["detection_type"] == "password_spraying"]
+    assert len(matches) == 1
+    alert = matches[0]
+    assert alert["severity"] == "HIGH"
+    assert alert["api_call_outcome"] == "ATTEMPTED"
+    assert alert["metadata"]["containment_eligible"] is False
+    assert alert["metadata"]["source_ip"] == "198.51.100.25"
+    assert alert["metadata"]["distinct_target_count"] == 3
+    assert alert["metadata"]["threshold"] == 3
+    assert not any(
+        username in json.dumps(alert)
+        for username in ("target-a", "target-b", "target-c")
+    )
+    assert actionable(alert) is False
 
 
-def test_t1552_001_s3_credential_file_retrieval_probe_is_not_detected():
+def test_t1110_003_repeated_username_does_not_trigger_spraying():
+    detector = CloudControlPlaneDetector()
+    observed = []
+    for index in range(3):
+        observed.extend(detector.process_event(_password_spray_event(
+            f"p3-t1110-repeat-{index}",
+            "same-target",
+            f"2026-12-02T10:02:0{index}Z",
+        )))
+    assert not any(a["detection_type"] == "password_spraying" for a in observed)
+
+
+def test_t1110_003_successful_console_logins_do_not_count():
+    detector = CloudControlPlaneDetector()
+    observed = []
+    for index, username in enumerate(("target-a", "target-b", "target-c")):
+        observed.extend(detector.process_event(_password_spray_event(
+            f"p3-t1110-success-{index}",
+            username,
+            f"2026-12-02T10:03:0{index}Z",
+            outcome="Success",
+        )))
+    assert not any(a["detection_type"] == "password_spraying" for a in observed)
+
+
+@pytest.mark.parametrize(
+    "username,source_ip",
+    [
+        ("HIDDEN_DUE_TO_SECURITY_REASONS", "198.51.100.25"),
+        ("unknown", "198.51.100.25"),
+        ("target-a", "not-an-ip"),
+        ("target-a", ""),
+    ],
+)
+def test_t1110_003_ignores_masked_usernames_and_invalid_ips(username, source_ip):
+    detector = CloudControlPlaneDetector()
+    observed = []
+    for index in range(3):
+        observed.extend(detector.process_event(_password_spray_event(
+            f"p3-t1110-invalid-{index}",
+            username if username != "target-a" else f"{username}-{index}",
+            f"2026-12-02T10:04:0{index}Z",
+            source_ip=source_ip,
+        )))
+    assert not any(a["detection_type"] == "password_spraying" for a in observed)
+
+
+def test_t1110_003_does_not_combine_different_ips_or_accounts():
+    detector = CloudControlPlaneDetector()
+    events = [
+        _password_spray_event("p3-isolate-1", "target-a", "2026-12-02T10:05:00Z"),
+        _password_spray_event("p3-isolate-2", "target-b", "2026-12-02T10:05:01Z"),
+        _password_spray_event(
+            "p3-isolate-3", "target-c", "2026-12-02T10:05:02Z",
+            source_ip="203.0.113.8",
+        ),
+        _password_spray_event(
+            "p3-isolate-4", "target-d", "2026-12-02T10:05:03Z",
+            account_id="111111111111",
+        ),
+    ]
+    observed = []
+    for event in events:
+        observed.extend(detector.process_event(event))
+    assert not any(a["detection_type"] == "password_spraying" for a in observed)
+
+    observed.extend(detector.process_event(_password_spray_event(
+        "p3-isolate-5", "target-e", "2026-12-02T10:05:04Z",
+    )))
+    matches = [a for a in observed if a["detection_type"] == "password_spraying"]
+    assert len(matches) == 1
+
+
+def test_t1110_003_honors_configured_threshold_and_window():
+    detector = CloudControlPlaneDetector(
+        password_spray_window_seconds=60,
+        password_spray_threshold=4,
+    )
+    observed = []
+    for index, username in enumerate(("a", "b", "c", "d")):
+        observed.extend(detector.process_event(_password_spray_event(
+            f"p3-t1110-config-{index}",
+            username,
+            f"2026-12-02T10:06:{index * 10:02d}Z",
+        )))
+    matches = [a for a in observed if a["detection_type"] == "password_spraying"]
+    assert len(matches) == 1
+    assert matches[0]["metadata"]["threshold"] == 4
+    assert matches[0]["metadata"]["window_seconds"] == 60
+
+
+@pytest.mark.parametrize(
+    ("object_key", "expected_category"),
+    [
+        ("incident-simulation/config/.env", "environment_file"),
+        ("incident-simulation/config/.env.production", "environment_file"),
+        ("incident-simulation/credentials.json", "credential_store"),
+        ("incident-simulation/id_ed25519", "private_key"),
+        ("incident-simulation/secrets.yaml", "secrets_file"),
+        ("incident-simulation/kubeconfig", "kubernetes_config"),
+        ("incident-simulation/cluster.kubeconfig", "kubernetes_config"),
+    ],
+)
+def test_t1552_001_credential_file_access_is_detected_without_exposing_key(
+    object_key, expected_category
+):
     detector = CloudControlPlaneDetector()
     alerts = detector.process_event(make_event(
         "p3-t1552-001",
@@ -275,13 +523,46 @@ def test_t1552_001_s3_credential_file_retrieval_probe_is_not_detected():
         "s3.amazonaws.com",
         caller_arn=USER_ARN,
         caller_type="IAMUser",
-        request={
-            "bucketName": "phase3-fixture-bucket",
-            "key": "incident-simulation/config/.env",
-        },
+        request={"bucketName": "phase3-fixture-bucket", "key": object_key},
     ))
 
-    assert alerts == []
+    matches = [a for a in alerts if a["detection_type"] == "credential_file_access"]
+    assert len(matches) == 1
+    alert = matches[0]
+    assert alert["severity"] == "HIGH"
+    assert alert["api_call_outcome"] == "SUCCEEDED"
+    assert alert["metadata"]["file_category"] == expected_category
+    assert len(alert["metadata"]["object_key_sha256"]) == 64
+    assert alert["metadata"]["containment_eligible"] is False
+    assert object_key not in json.dumps(alert)
+    assert watcher.actionable(alert) is False
+
+
+@pytest.mark.parametrize(
+    ("event_name", "event_source", "object_key", "error_code"),
+    [
+        ("GetObject", "s3.amazonaws.com", "reports/readme.txt", None),
+        ("GetObject", "s3.amazonaws.com", "config/.env", "AccessDenied"),
+        ("PutObject", "s3.amazonaws.com", "config/.env", None),
+        ("GetObject", "ec2.amazonaws.com", "config/.env", None),
+    ],
+)
+def test_t1552_001_ignores_nonmatching_or_failed_file_access(
+    event_name, event_source, object_key, error_code
+):
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        "p3-t1552-001-negative",
+        event_name,
+        event_source,
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={"bucketName": "phase3-fixture-bucket", "key": object_key},
+        error_code=error_code,
+    ))
+    assert not any(
+        a["detection_type"] == "credential_file_access" for a in alerts
+    )
 
 
 def test_t1098_001_additional_cloud_credentials():

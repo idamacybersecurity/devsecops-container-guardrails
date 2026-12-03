@@ -487,6 +487,32 @@ def build_sqs_client():
     )
 
 
+def _load_sensitive_role_callers() -> dict[str, list[str]]:
+    raw_config = os.environ.get(
+        "CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS",
+        '{"arn:aws:iam::000000000000:role/cloud-control-plane-defense-production":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"]}',
+    )
+    config = json.loads(raw_config)
+    if not isinstance(config, dict):
+        raise ValueError("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS must be a JSON object")
+    return config
+
+
+def _load_expected_role_callers() -> dict[str, list[str]]:
+    raw_config = os.environ.get(
+        "CCPD_EXPECTED_ROLE_CALLERS",
+        '{"arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"],'
+        '"arn:aws:iam::000000000000:role/cloud-control-plane-defense-production":'
+        '["arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"]}',
+    )
+    config = json.loads(raw_config)
+    if not isinstance(config, dict):
+        raise ValueError("CCPD_EXPECTED_ROLE_CALLERS must be a JSON object")
+    return config
+
+
 def _run_consumer_unlocked(
     queue_url: str,
     state_path: Path,
@@ -498,6 +524,9 @@ def _run_consumer_unlocked(
     validate_queue_url(queue_url)
 
     sqs = build_sqs_client()
+    sensitive_role_callers = _load_sensitive_role_callers()
+    expected_role_callers = _load_expected_role_callers()
+
     detector = CloudControlPlaneDetector(
         enumeration_window_seconds=int(
             os.environ.get("CCPD_ENUMERATION_WINDOW_SECONDS", "30")
@@ -505,6 +534,8 @@ def _run_consumer_unlocked(
         enumeration_threshold=int(
             os.environ.get("CCPD_ENUMERATION_THRESHOLD", "3")
         ),
+        sensitive_role_callers=sensitive_role_callers,
+        expected_role_callers=expected_role_callers,
     )
 
     if state_path.exists():

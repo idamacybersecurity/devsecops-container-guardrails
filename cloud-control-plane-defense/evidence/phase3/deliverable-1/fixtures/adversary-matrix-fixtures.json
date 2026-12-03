@@ -246,15 +246,28 @@
             },
             "requestParameters": {
               "groupId": "sg-phase3",
-              "ipPermissions": []
+              "ipPermissions": [
+                {
+                  "ipProtocol": "tcp",
+                  "fromPort": 22,
+                  "toPort": 22,
+                  "ipRanges": [
+                    {
+                      "cidrIp": "0.0.0.0/0"
+                    }
+                  ]
+                }
+              ]
             },
             "responseElements": {}
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {
+        "cloud_firewall_public_ingress": 1
+      },
       "watcher_eligible": false,
-      "coverage": "not_detected"
+      "coverage": "detected"
     },
     {
       "technique": "T1578.003",
@@ -293,9 +306,11 @@
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {
+        "cloud_instance_termination": 1
+      },
       "watcher_eligible": false,
-      "coverage": "not_detected"
+      "coverage": "detected"
     },
     {
       "technique": "T1136.003",
@@ -328,9 +343,11 @@
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {
+        "iam_account_creation": 1
+      },
       "watcher_eligible": false,
-      "coverage": "not_detected"
+      "coverage": "detected"
     },
     {
       "technique": "T1098.004",
@@ -367,9 +384,11 @@
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {
+        "ssh_public_key_delivery": 1
+      },
       "watcher_eligible": false,
-      "coverage": "not_detected_proxy_event"
+      "coverage": "detected_proxy_event"
     },
     {
       "technique": "T1555.006",
@@ -481,14 +500,15 @@
             "recipientAccountId": "000000000000",
             "userIdentity": {
               "type": "IAMUser",
-              "arn": "arn:aws:iam::000000000000:user/spray-target-0",
+              "userName": "spray-target-0",
               "accountId": "000000000000"
             },
-            "requestParameters": {},
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
             "responseElements": {
               "ConsoleLogin": "Failure"
             },
-            "errorCode": "Failed authentication"
+            "errorMessage": "Failed authentication"
           }
         },
         {
@@ -508,14 +528,15 @@
             "recipientAccountId": "000000000000",
             "userIdentity": {
               "type": "IAMUser",
-              "arn": "arn:aws:iam::000000000000:user/spray-target-1",
+              "userName": "spray-target-1",
               "accountId": "000000000000"
             },
-            "requestParameters": {},
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
             "responseElements": {
               "ConsoleLogin": "Failure"
             },
-            "errorCode": "Failed authentication"
+            "errorMessage": "Failed authentication"
           }
         },
         {
@@ -535,20 +556,21 @@
             "recipientAccountId": "000000000000",
             "userIdentity": {
               "type": "IAMUser",
-              "arn": "arn:aws:iam::000000000000:user/spray-target-2",
+              "userName": "spray-target-2",
               "accountId": "000000000000"
             },
-            "requestParameters": {},
+            "requestParameters": null,
+            "sourceIPAddress": "198.51.100.25",
             "responseElements": {
               "ConsoleLogin": "Failure"
             },
-            "errorCode": "Failed authentication"
+            "errorMessage": "Failed authentication"
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {"password_spraying": 1},
       "watcher_eligible": false,
-      "coverage": "weak_indicator_not_detected"
+      "coverage": "detected"
     },
     {
       "technique": "T1552.001",
@@ -582,9 +604,9 @@
           }
         }
       ],
-      "expected_alert_counts": {},
+      "expected_alert_counts": {"credential_file_access": 1},
       "watcher_eligible": false,
-      "coverage": "weak_indicator_not_detected"
+      "coverage": "credential_file_access_detected_containment_ineligible"
     },
     {
       "technique": "T1098.001",

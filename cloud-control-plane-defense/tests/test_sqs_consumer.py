@@ -712,3 +712,81 @@ def test_consumer_process_lock_releases_after_context_exit(
     # A later consumer can acquire the same lock after release.
     with sqs_consumer.consumer_process_lock():
         assert lock_path.exists()
+
+def test_sensitive_role_callers_uses_localstack_default(monkeypatch):
+    monkeypatch.delenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", raising=False)
+
+    assert sqs_consumer._load_sensitive_role_callers() == {
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-production": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"
+        ]
+    }
+
+
+def test_sensitive_role_callers_accepts_environment_override(monkeypatch):
+    custom_config = {
+        "arn:aws:iam::123456789012:role/production": [
+            "arn:aws:iam::123456789012:role/deployment"
+        ]
+    }
+    monkeypatch.setenv(
+        "CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS",
+        json.dumps(custom_config),
+    )
+
+    assert sqs_consumer._load_sensitive_role_callers() == custom_config
+
+
+def test_sensitive_role_callers_rejects_invalid_json(monkeypatch):
+    monkeypatch.setenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", "{invalid")
+
+    with pytest.raises(json.JSONDecodeError):
+        sqs_consumer._load_sensitive_role_callers()
+
+
+@pytest.mark.parametrize("raw_config", ['[]', '"not-an-object"', 'null', '42'])
+def test_sensitive_role_callers_rejects_non_object_json(monkeypatch, raw_config):
+    monkeypatch.setenv("CCPD_SENSITIVE_ROLE_ALLOWED_CALLERS", raw_config)
+
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        sqs_consumer._load_sensitive_role_callers()
+
+
+
+def test_expected_role_callers_uses_localstack_default(monkeypatch):
+    monkeypatch.delenv("CCPD_EXPECTED_ROLE_CALLERS", raising=False)
+
+    assert sqs_consumer._load_expected_role_callers() == {
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-developer"
+        ],
+        "arn:aws:iam::000000000000:role/cloud-control-plane-defense-production": [
+            "arn:aws:iam::000000000000:role/cloud-control-plane-defense-cicd"
+        ],
+    }
+
+
+def test_expected_role_callers_accepts_environment_override(monkeypatch):
+    custom_config = {
+        "arn:aws:iam::123456789012:role/production": [
+            "arn:aws:iam::123456789012:role/deployment"
+        ]
+    }
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", json.dumps(custom_config))
+
+    assert sqs_consumer._load_expected_role_callers() == custom_config
+
+
+def test_expected_role_callers_rejects_invalid_json(monkeypatch):
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", "{invalid")
+
+    with pytest.raises(json.JSONDecodeError):
+        sqs_consumer._load_expected_role_callers()
+
+
+@pytest.mark.parametrize("raw_config", ['[]', '"not-an-object"', 'null', '42'])
+def test_expected_role_callers_rejects_non_object_json(monkeypatch, raw_config):
+    monkeypatch.setenv("CCPD_EXPECTED_ROLE_CALLERS", raw_config)
+
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        sqs_consumer._load_expected_role_callers()

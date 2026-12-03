@@ -7,7 +7,7 @@
 
 ## 1. Executive summary
 
-Phase 3 implements and tests adversary-emulation coverage, fixture-based detection metrics, responder safety controls, replay/tamper protections, and a zero-cost real-cloud validation runbook. The latest recorded full-project regression passed **300 tests in 59.75 seconds**. This is local automated evidence, not proof of production or live-AWS readiness. No paid account or AWS resources were created or used.
+Phase 3 implements and tests adversary-emulation coverage, fixture-based detection metrics, responder safety controls, replay/tamper protections, and a zero-cost real-cloud validation runbook. Following the eight post-matrix detection remediations, the latest recorded full-project regression passed **383 tests in 75.58 seconds**. Earlier milestone results are retained in their respective deliverable sections. This is local automated evidence, not proof of production or live-AWS readiness. No paid account or AWS resources were created or used.
 
 ## 2. Scope and evidence approach
 
@@ -35,6 +35,27 @@ The matrix contains 12 ATT&CK for Cloud technique scenarios and 18 CloudTrail-sh
 The matrix intentionally does not claim broad ATT&CK coverage. Several techniques produce telemetry only or no alert; the SSH scenario uses a proxy event and does not establish native provider event coverage.
 
 **Evidence:** `docs/phase3/Deliverable-1-Adversary-Emulation-Matrix.md`; `evidence/phase3/deliverable-1/fixtures/adversary-matrix-fixtures.json`; `tests/test_phase3_adversary_matrix.py`; `evidence/phase3/deliverable-1/SHA256SUMS`.
+
+### 3.1 Post-matrix detection remediation
+
+After the original adversary-emulation matrix was recorded, eight detection gaps were addressed. The original matrix above remains a historical record of the earlier assessment; the following table records the subsequent implementation.
+
+| ATT&CK ID | Remediated detection | Implemented behavior and boundary |
+|---|---|---|
+| T1548.005 | Temporary Elevated Cloud Access | Project-specific privileged AssumeRole-chain heuristic. It does not evaluate effective IAM permissions or provide comprehensive privilege-escalation coverage. |
+| T1078.004 | Cloud Account Access | Checks successful role assumptions against configured expected caller relationships and preserves originating-user attribution. |
+| T1686.001 | Cloud Firewall Modification | Detects supported security-group ingress, egress, and rule modifications. Unrestricted public ingress through AuthorizeSecurityGroupIngress or ModifySecurityGroupRules is HIGH; unrestricted egress and other supported modifications are MEDIUM. |
+| T1578.003 | Cloud Instance Termination | Detects supported cloud instance termination activity. |
+| T1136.003 | IAM User Creation | Detects CreateUser activity and distinguishes successful from attempted operations. |
+| T1098.004 | SSH Public-Key Delivery | Detects EC2 Instance Connect SendSSHPublicKey attempts and outcomes, with validated instance and OS username attribution. This does not prove persistent modification of an instance's authorized_keys file. |
+| T1110.003 | Password Spraying | Correlates failed AWS ConsoleLogin events involving at least three distinct valid usernames from the same valid source IP and AWS account within a configurable five-minute default window. |
+| T1552.001 | Credentials in Files | Detects successful S3 GetObject requests for objects matching configured credential-oriented filename patterns. It records a category and SHA-256 fingerprint rather than exposing the object key. |
+
+The full regression suite after these remediations passed **383 tests**. This result is local automated test evidence; it does not establish detection effectiveness against all attack variations or native AWS production traffic.
+
+**Containment boundaries:** T1098.004 public-key delivery, T1110.003 password spraying, and T1552.001 credential-file access are explicitly marked ineligible for automatic containment. The watcher and SOAR responder reject these alert classes for automated quarantine. A credential-oriented filename is an indicator of a potentially sensitive target, not proof that the object contains valid credentials. Password-spraying correlation does not establish that an attempted password was correct or that an account was compromised.
+
+**Evidence:** detector and consumer implementation; Phase 3 adversary-matrix tests and fixtures; watcher and SOAR containment-eligibility tests; recorded full-regression result of 383 passed.
 
 ## 4. Deliverable 2 — Detection quality metrics
 

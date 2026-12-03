@@ -66,12 +66,15 @@ def test_checkpoint_atomic_save_uses_owner_only_permissions(tmp_path):
 
     watcher.save_checkpoint(checkpoint_path, checkpoint)
 
-    assert json.loads(checkpoint_path.read_text()) == checkpoint
+    saved_checkpoint = json.loads(checkpoint_path.read_text())
+    saved_mac = saved_checkpoint.pop("_integrity")
+    assert len(saved_mac) == 64
+    assert saved_checkpoint == checkpoint
     assert checkpoint_path.stat().st_mode & 0o777 == 0o600
     assert not checkpoint_path.with_name("watcher.json.tmp").exists()
 
 
-def test_first_run_migration_preserves_offset_and_verified_events(tmp_path):
+def test_first_run_migration_archives_unsigned_log_and_preserves_offset(tmp_path):
     alerts = tmp_path / "alerts.jsonl"
     log = tmp_path / "actions.jsonl"
     checkpoint_path = tmp_path / "checkpoint.json"
@@ -88,9 +91,10 @@ def test_first_run_migration_preserves_offset_and_verified_events(tmp_path):
     )
 
     assert checkpoint["offset"] == alerts.stat().st_size
-    assert checkpoint["events"]["already-contained"]["status"] == (
-        "completed_execute"
-    )
+    # Unsigned legacy records cannot establish verified containment.
+    assert checkpoint["events"] == {}
+    assert not log.exists()
+    assert log.with_name(log.name + ".legacy-unsigned").exists()
     assert checkpoint["events"].get("historical") is None
     assert checkpoint_path.stat().st_mode & 0o777 == 0o600
 
@@ -284,7 +288,10 @@ def test_checkpointed_event_logs_verified_action_and_completes(tmp_path):
     assert checkpoint["events"][alert["event_id"]]["status"] == (
         "completed_execute"
     )
-    assert json.loads(checkpoint_path.read_text()) == checkpoint
+    saved_checkpoint = json.loads(checkpoint_path.read_text())
+    saved_mac = saved_checkpoint.pop("_integrity")
+    assert len(saved_mac) == 64
+    assert saved_checkpoint == checkpoint
 
 
 def test_recovery_does_not_repeat_action_already_in_verified_log(tmp_path):
@@ -308,11 +315,11 @@ def test_recovery_does_not_repeat_action_already_in_verified_log(tmp_path):
     checkpoint_path = tmp_path / "checkpoint.json"
     log_path = tmp_path / "actions.jsonl"
 
-    log_path.write_text(json.dumps({
+    watcher.append_action_record(log_path, {
         "event_id": event_id,
         "mode": "EXECUTE",
         "status": "QUARANTINE_VERIFIED",
-    }) + "\n")
+    })
 
     result = watcher.process_checkpointed_event(
         responder,
@@ -327,7 +334,10 @@ def test_recovery_does_not_repeat_action_already_in_verified_log(tmp_path):
     assert result is None
     assert responder.calls == 0
     assert checkpoint["events"][event_id]["status"] == "completed_execute"
-    assert json.loads(checkpoint_path.read_text()) == checkpoint
+    saved_checkpoint = json.loads(checkpoint_path.read_text())
+    saved_mac = saved_checkpoint.pop("_integrity")
+    assert len(saved_mac) == 64
+    assert saved_checkpoint == checkpoint
     assert len(log_path.read_text().splitlines()) == 1
 
 
@@ -498,3 +508,185 @@ def test_watcher_recovers_after_containment_before_action_log_crash(
     assert len(records) == 1
     assert records[0]["event_id"] == event_id
     assert records[0]["status"] == "QUARANTINE_VERIFIED"
+
+
+def _make_integrity_test_log(tmp_path, count=3):
+    log_path = tmp_path / "integrity-actions.jsonl"
+    for index in range(count):
+        watcher.append_action_record(
+            log_path,
+            {
+                "event_id": f"integrity-event-{index}",
+                "status": "QUARANTINE_VERIFIED",
+            },
+        )
+    return log_path
+
+
+def test_action_log_rejects_modified_signed_record(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 1)
+    lines = log_path.read_text().splitlines()
+    record = json.loads(lines[0])
+    record["event_id"] = "forged-event"
+    log_path.write_text(json.dumps(record) + "\n")
+
+    with pytest.raises(RuntimeError, match="action_log_integrity_invalid"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_rejects_reordered_records(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 3)
+    lines = log_path.read_text().splitlines()
+    log_path.write_text("\n".join(reversed(lines)) + "\n")
+
+    with pytest.raises(RuntimeError, match="action_log_chain_invalid"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_rejects_deleted_middle_record(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 3)
+    lines = log_path.read_text().splitlines()
+    log_path.write_text(lines[0] + "\n" + lines[2] + "\n")
+
+    with pytest.raises(RuntimeError, match="action_log_chain_invalid"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_anchor_detects_suffix_truncation(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 3)
+    lines = log_path.read_text().splitlines()
+    log_path.write_text(lines[0] + "\n")
+
+    with pytest.raises(RuntimeError, match="action_log_anchor_mismatch"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_anchor_detects_empty_log_truncation(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 2)
+    log_path.write_bytes(b"")
+
+    with pytest.raises(RuntimeError, match="action_log_anchor_mismatch"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_rejects_missing_anchor(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 1)
+    watcher._action_log_anchor_path(log_path).unlink()
+
+    with pytest.raises(RuntimeError, match="action_log_anchor_missing"):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_action_log_rejects_tampered_anchor(tmp_path):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 1)
+    anchor_path = watcher._action_log_anchor_path(log_path)
+    anchor = json.loads(anchor_path.read_text())
+    anchor["record_count"] = 99
+    anchor_path.write_text(json.dumps(anchor) + "\n")
+
+    with pytest.raises(
+        RuntimeError, match="action_log_anchor_integrity_invalid"
+    ):
+        watcher._read_verified_action_log(log_path)
+
+
+def test_checkpoint_rejects_modified_payload(tmp_path):
+    import pytest
+
+    checkpoint_path = tmp_path / "checkpoint.json"
+    alerts_path = tmp_path / "alerts.jsonl"
+    log_path = tmp_path / "actions.jsonl"
+
+    watcher.save_checkpoint(
+        checkpoint_path,
+        {
+            "version": watcher.CHECKPOINT_VERSION,
+            "offset": 0,
+            "events": {},
+        },
+    )
+
+    payload = json.loads(checkpoint_path.read_text())
+    payload["offset"] = 123
+    checkpoint_path.write_text(json.dumps(payload) + "\n")
+
+    with pytest.raises(
+        RuntimeError, match="watcher_checkpoint_integrity_invalid"
+    ):
+        watcher.load_checkpoint(checkpoint_path, alerts_path, log_path)
+
+
+def test_checkpoint_rejects_missing_integrity_key(tmp_path):
+    import pytest
+
+    checkpoint_path = tmp_path / "checkpoint.json"
+    alerts_path = tmp_path / "alerts.jsonl"
+    log_path = tmp_path / "actions.jsonl"
+
+    watcher.save_checkpoint(
+        checkpoint_path,
+        {
+            "version": watcher.CHECKPOINT_VERSION,
+            "offset": 0,
+            "events": {},
+        },
+    )
+    watcher._integrity_key_path(checkpoint_path).unlink()
+
+    with pytest.raises(
+        RuntimeError, match="watcher_checkpoint_unreadable"
+    ):
+        watcher.load_checkpoint(checkpoint_path, alerts_path, log_path)
+
+
+def test_action_log_fails_closed_if_anchor_write_crashes(
+    tmp_path, monkeypatch
+):
+    import pytest
+
+    log_path = _make_integrity_test_log(tmp_path, 1)
+    anchor_path = watcher._action_log_anchor_path(log_path)
+    original_anchor = json.loads(anchor_path.read_text())
+
+    def simulated_anchor_crash(log_path, records, key):
+        raise OSError("simulated crash before anchor replacement")
+
+    monkeypatch.setattr(
+        watcher, "_write_action_log_anchor", simulated_anchor_crash
+    )
+
+    with pytest.raises(
+        OSError, match="simulated crash before anchor replacement"
+    ):
+        watcher.append_action_record(
+            log_path,
+            {
+                "event_id": "integrity-event-after-crash",
+                "status": "QUARANTINE_VERIFIED",
+            },
+        )
+
+    # The record was durably appended, but the previous anchor remains.
+    assert len(log_path.read_text().splitlines()) == 2
+    assert json.loads(anchor_path.read_text()) == original_anchor
+
+    # Recovery must fail closed rather than silently trusting or
+    # regenerating the stale anchor.
+    with pytest.raises(
+        RuntimeError, match="action_log_anchor_mismatch"
+    ):
+        watcher._read_verified_action_log(log_path)

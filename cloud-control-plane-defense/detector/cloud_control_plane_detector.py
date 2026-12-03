@@ -335,18 +335,26 @@ def _privileged_path_present(chain, expected):
     return position == len(expected) - 1
 
 
-def _event_fingerprint(event):
-    body = json.dumps(
-        [
-            event.event_name,
-            event.event_source,
-            event.caller_arn,
-            event.request_parameters,
-        ],
-        sort_keys=True,
-        default=str,
+def _event_fingerprint(event: ParsedEvent) -> str:
+    """Fingerprint every parsed CloudTrail field using canonical JSON."""
+    body = {
+        "event_id": event.event_id,
+        "event_time": event.event_time.astimezone(timezone.utc).isoformat(),
+        "event_source": event.event_source,
+        "event_name": event.event_name,
+        "account_id": event.account_id,
+        "caller_arn": event.caller_arn,
+        "caller_type": event.caller_type,
+        "request_parameters": event.request_parameters,
+        "response_elements": event.response_elements,
+        "raw_detail_type": event.raw_detail_type,
+        "caller_principal_id": event.caller_principal_id,
+        "error_code": event.error_code,
+    }
+    canonical = json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     )
-    return hashlib.sha256(body.encode()).hexdigest()
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 _ASSUMED_ROLE_ARN_RE = re.compile(
     r"arn:aws:sts::(\d{12}):assumed-role/([\w+=,.@-]+)/([^/]+)"
 )
@@ -414,13 +422,14 @@ class CloudControlPlaneDetector:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         state = {
-            "schema_version": 1,
+            "schema_version": 2,
             "enumeration_window_seconds": int(
                 self.enumeration_window.total_seconds()
             ),
             "enumeration_threshold": self.enumeration_threshold,
             "deduplication_limit": self.deduplication_limit,
             "seen_event_ids": list(self._seen_order),
+            "event_fingerprints": dict(self._fingerprints),
             "role_sessions": self._role_sessions,
             "role_origins": self._role_origins,
             "ambiguous_sessions": {
@@ -479,8 +488,11 @@ class CloudControlPlaneDetector:
         with path.open("r", encoding="utf-8") as handle:
             state = json.load(handle)
 
-        if not isinstance(state, dict) or state.get("schema_version") != 1:
-            raise ValueError("Unsupported or malformed detector state schema")
+        if not isinstance(state, dict) or state.get("schema_version") != 2:
+            raise ValueError(
+                "Unsupported detector state schema; "
+                "legacy event IDs lack verifiable fingerprints"
+            )
 
         expected = {
             "enumeration_window_seconds": int(
@@ -496,6 +508,7 @@ class CloudControlPlaneDetector:
                 )
 
         seen_ids = state.get("seen_event_ids")
+        fingerprints = state.get("event_fingerprints")
         role_sessions = state.get("role_sessions")
         role_origins = state.get("role_origins", {})
         ambiguous_sessions = state.get("ambiguous_sessions", {})
@@ -511,6 +524,20 @@ class CloudControlPlaneDetector:
             raise ValueError("Invalid seen_event_ids in detector state")
         if len(seen_ids) > self.deduplication_limit:
             raise ValueError("Detector state exceeds deduplication limit")
+        if len(seen_ids) != len(set(seen_ids)):
+            raise ValueError("Duplicate event IDs in detector state")
+        if (
+            not isinstance(fingerprints, dict)
+            or set(fingerprints) != set(seen_ids)
+            or not all(
+                isinstance(event_id, str)
+                and isinstance(fingerprint, str)
+                and len(fingerprint) == 64
+                and all(char in "0123456789abcdef" for char in fingerprint)
+                for event_id, fingerprint in fingerprints.items()
+            )
+        ):
+            raise ValueError("Invalid or incomplete event fingerprints")
         if not isinstance(role_sessions, dict) or not all(
             isinstance(key, str)
             and isinstance(value, list)
@@ -599,6 +626,7 @@ class CloudControlPlaneDetector:
 
         self._seen_order = deque(seen_ids)
         self._seen_ids = set(seen_ids)
+        self._fingerprints = dict(fingerprints)
         self._role_sessions = role_sessions
         self._role_origins = role_origins
         self._role_session_order = deque(role_sessions)
@@ -837,12 +865,23 @@ class CloudControlPlaneDetector:
         event = parse_event(payload)
 
         fingerprint = _event_fingerprint(event)
-        if not self._remember_event(event.event_id):
-            if self._fingerprints.get(event.event_id) in (None, fingerprint):
-                return []
-            _LOGGER.warning("event_id_collision %s", event.event_id)
+        if event.event_id in self._seen_ids:
+            previous_fingerprint = self._fingerprints.get(event.event_id)
+            if previous_fingerprint is None:
+                raise ValueError(
+                    "Previously seen event ID has no verifiable fingerprint"
+                )
+            if previous_fingerprint != fingerprint:
+                _LOGGER.warning("event_id_collision %s", event.event_id)
+                raise ValueError(
+                    "Event ID collision: event payload differs from "
+                    "the previously processed event"
+                )
+            return []
+
+        self._remember_event(event.event_id)
         self._fingerprints[event.event_id] = fingerprint
-        if len(self._fingerprints) > self.deduplication_limit:
+        while len(self._fingerprints) > self.deduplication_limit:
             self._fingerprints.pop(next(iter(self._fingerprints)))
 
         if (

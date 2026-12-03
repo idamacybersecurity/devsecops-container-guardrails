@@ -1418,11 +1418,18 @@ def test_bypass_shared_session_name_marks_attribution_ambiguous():
     )
 
 
-def test_bypass_event_id_squatting_does_not_suppress_alert():
+def test_event_id_squatting_is_rejected_without_state_mutation():
     d = CloudControlPlaneDetector()
     d.process_event(make_event(event_id="squat", event_name="DescribeKey"))
-    alerts = _bp_put_policy(d, "squat", _BP_ATTACKER, "IAMUser")
-    assert "iam_privilege_escalation" in [a["detection_type"] for a in alerts]
+
+    seen_before = set(d._seen_ids)
+    fingerprints_before = dict(d._fingerprints)
+
+    with pytest.raises(ValueError, match="Event ID collision"):
+        _bp_put_policy(d, "squat", _BP_ATTACKER, "IAMUser")
+
+    assert d._seen_ids == seen_before
+    assert d._fingerprints == fingerprints_before
 
 
 def test_exact_replay_is_still_suppressed():

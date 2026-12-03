@@ -1,0 +1,50 @@
+{
+  "phase": 3,
+  "deliverable": 4,
+  "title": "Replay and Tamper Resistance",
+  "branch": "phase3-adversary-matrix",
+  "verification": {
+    "full_project_test_suite": {
+      "command": "~/ccpd-venv/bin/python3 -m pytest -q",
+      "result": "passed",
+      "passed": 300,
+      "duration_seconds": 59.75
+    },
+    "patch_hygiene": {
+      "command": "git diff --check",
+      "result": "passed",
+      "reported_issues": 0
+    }
+  },
+  "controls": {
+    "detector_event_id_fingerprint_binding": true,
+    "detector_exact_replay_suppression": true,
+    "detector_event_id_collision_rejection": true,
+    "detector_state_fingerprint_validation": true,
+    "sqs_durable_event_id_ledger": true,
+    "sqs_collision_rejection_without_acknowledgement": true,
+    "sqs_legacy_ledger_migration": true,
+    "sqs_indefinite_event_id_retention": true,
+    "watcher_checkpoint_hmac": true,
+    "watcher_action_log_hmac_chain": true,
+    "watcher_authenticated_anchor": true,
+    "watcher_truncation_detection": true,
+    "watcher_append_before_anchor_crash_fails_closed": true
+  },
+  "compatibility_and_operations": {
+    "detector_state_schema": 2,
+    "legacy_detector_schema_1_accepted": false,
+    "sqs_event_ledger_automatic_expiry": false,
+    "sqs_ledger_growth_requires_operational_management": true,
+    "watcher_anchor_rebuilt_automatically_after_integrity_failure": false
+  },
+  "environment": {
+    "validation_type": "automated local test suite",
+    "live_aws_validation_performed": false,
+    "production_readiness_claimed": false
+  },
+  "screenshot_evidence": {
+    "status": "saved_by_user_path_pending",
+    "full_regression_screenshot": "to be added after user supplies the screenshot"
+  }
+}

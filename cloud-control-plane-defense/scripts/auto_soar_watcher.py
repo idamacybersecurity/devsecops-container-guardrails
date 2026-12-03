@@ -6,6 +6,10 @@ The SQS detector remains a separate process.
 """
 import argparse
 import json
+import stat
+import secrets
+import hmac
+import hashlib
 import os
 import subprocess
 import sys
@@ -153,16 +157,207 @@ def process_with_retry(
 CHECKPOINT_VERSION = 1
 
 
-def save_checkpoint(path, checkpoint):
-    """Persist watcher state atomically with owner-only permissions."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
+def _integrity_key_path(data_path):
+    return Path(str(data_path) + ".integrity.key")
 
-    payload = json.dumps(checkpoint, sort_keys=True) + "\n"
+
+def _integrity_key(data_path, create=False):
+    """Read a protected 32-byte key, creating it only for new data."""
+    key_path = _integrity_key_path(data_path)
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if key_path.is_symlink():
+        raise RuntimeError("integrity_key_must_not_be_symlink")
+
+    if not key_path.exists():
+        if not create:
+            raise RuntimeError("integrity_key_missing")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(key_path, flags, 0o600)
+        except FileExistsError:
+            descriptor = None
+
+        if descriptor is not None:
+            try:
+                key = secrets.token_bytes(32)
+                os.write(descriptor, key)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+
+            directory_fd = os.open(key_path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+
+    try:
+        mode = stat.S_IMODE(key_path.stat().st_mode)
+        if mode & 0o077:
+            raise RuntimeError("integrity_key_permissions_invalid")
+        key = key_path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError("integrity_key_unreadable") from exc
+
+    if len(key) != 32:
+        raise RuntimeError("integrity_key_invalid")
+    return key
+
+
+def _canonical_json(value):
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
+
+
+def _integrity_mac(value, key):
+    return hmac.new(
+        key, _canonical_json(value).encode("utf-8"), hashlib.sha256
+    ).hexdigest()
+
+
+
+def _action_log_anchor_path(log_path):
+    return Path(str(log_path) + ".integrity.anchor")
+
+
+def _write_action_log_anchor(log_path, records, key):
+    """Atomically persist an authenticated count and final chain hash."""
+    head_hash = "0" * 64
+    if records:
+        head_hash = hashlib.sha256(
+            _canonical_json(records[-1]).encode("utf-8")
+        ).hexdigest()
+
+    payload = {
+        "record_count": len(records),
+        "head_hash": head_hash,
+    }
+    signed = dict(payload)
+    signed["_integrity"] = _integrity_mac(payload, key)
+
+    anchor_path = _action_log_anchor_path(log_path)
+    temporary = anchor_path.with_name(anchor_path.name + ".tmp")
+
     with temporary.open("w", encoding="utf-8") as handle:
         os.chmod(temporary, 0o600)
-        handle.write(payload)
+        handle.write(_canonical_json(signed) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    os.replace(temporary, anchor_path)
+    os.chmod(anchor_path, 0o600)
+
+    directory_fd = os.open(anchor_path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _read_verified_action_log(log_path, key=None):
+    """Verify every chained record and its independently authenticated anchor."""
+    path = Path(log_path)
+    if not path.exists():
+        return []
+
+    if key is None:
+        key = _integrity_key(path, create=False)
+
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise RuntimeError("action_log_unreadable") from exc
+
+    if raw and not raw.endswith(b"\n"):
+        raise RuntimeError("action_log_incomplete_record")
+
+    records = []
+    previous_hash = "0" * 64
+
+    for line_number, raw_line in enumerate(raw.splitlines(), start=1):
+        try:
+            record = json.loads(raw_line)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise RuntimeError(
+                f"action_log_invalid_record:{line_number}"
+            ) from exc
+
+        if not isinstance(record, dict):
+            raise RuntimeError(f"action_log_invalid_record:{line_number}")
+
+        supplied_mac = record.get("_integrity")
+        supplied_previous = record.get("_previous_hash")
+
+        if (
+            not isinstance(supplied_mac, str)
+            or supplied_previous != previous_hash
+        ):
+            raise RuntimeError(f"action_log_chain_invalid:{line_number}")
+
+        unsigned = dict(record)
+        unsigned.pop("_integrity", None)
+
+        if not hmac.compare_digest(
+            supplied_mac, _integrity_mac(unsigned, key)
+        ):
+            raise RuntimeError(f"action_log_integrity_invalid:{line_number}")
+
+        records.append(record)
+        previous_hash = hashlib.sha256(
+            _canonical_json(record).encode("utf-8")
+        ).hexdigest()
+
+    anchor_path = _action_log_anchor_path(path)
+    if not anchor_path.exists():
+        raise RuntimeError("action_log_anchor_missing")
+
+    try:
+        anchor = json.loads(anchor_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("action_log_anchor_unreadable") from exc
+
+    if not isinstance(anchor, dict):
+        raise RuntimeError("action_log_anchor_invalid")
+
+    supplied_anchor_mac = anchor.get("_integrity")
+    unsigned_anchor = dict(anchor)
+    unsigned_anchor.pop("_integrity", None)
+
+    if (
+        not isinstance(supplied_anchor_mac, str)
+        or not hmac.compare_digest(
+            supplied_anchor_mac, _integrity_mac(unsigned_anchor, key)
+        )
+    ):
+        raise RuntimeError("action_log_anchor_integrity_invalid")
+
+    expected_head = previous_hash if records else "0" * 64
+    if (
+        anchor.get("record_count") != len(records)
+        or anchor.get("head_hash") != expected_head
+    ):
+        raise RuntimeError("action_log_anchor_mismatch")
+
+    return records
+
+def save_checkpoint(path, checkpoint):
+    """Persist an authenticated watcher checkpoint atomically."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = _integrity_key(path, create=True)
+
+    payload = dict(checkpoint)
+    payload.pop("_integrity", None)
+    payload["_integrity"] = _integrity_mac(payload, key)
+
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        os.chmod(temporary, 0o600)
+        handle.write(json.dumps(payload, sort_keys=True) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
 
@@ -176,14 +371,12 @@ def save_checkpoint(path, checkpoint):
         os.close(directory_fd)
 
 
-def load_checkpoint(path, alerts_path, log_path):
-    """Load durable state or safely seed it from the existing action log.
 
-    First-run migration starts at the current alert-file end so historical
-    alerts are never replayed automatically. Previously verified execute
-    events are imported from the existing action log.
-    """
+def load_checkpoint(path, alerts_path, log_path):
+    """Load authenticated state or safely migrate a legacy unsigned log."""
     path = Path(path)
+    log_path = Path(log_path)
+
     if path.exists():
         try:
             checkpoint = json.loads(path.read_text(encoding="utf-8"))
@@ -198,22 +391,46 @@ def load_checkpoint(path, alerts_path, log_path):
             or not isinstance(checkpoint.get("events"), dict)
         ):
             raise RuntimeError("watcher_checkpoint_invalid")
+
+        try:
+            key = _integrity_key(path, create=False)
+        except RuntimeError as exc:
+            raise RuntimeError("watcher_checkpoint_unreadable") from exc
+
+        supplied_mac = checkpoint.get("_integrity")
+        unsigned = dict(checkpoint)
+        unsigned.pop("_integrity", None)
+
+        if (
+            not isinstance(supplied_mac, str)
+            or not hmac.compare_digest(
+                supplied_mac, _integrity_mac(unsigned, key)
+            )
+        ):
+            raise RuntimeError("watcher_checkpoint_integrity_invalid")
+
+        checkpoint.pop("_integrity", None)
         return checkpoint
 
     events = {}
-    log_path = Path(log_path)
-    if log_path.exists():
-        for line in log_path.read_text(encoding="utf-8").splitlines():
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            event_id = record.get("event_id")
-            if event_id and record.get("status") == "QUARANTINE_VERIFIED":
-                events[event_id] = {
-                    "status": "completed_execute",
-                    "mode": "EXECUTE",
-                }
+
+    if log_path.exists() and log_path.stat().st_size:
+        key_path = _integrity_key_path(log_path)
+
+        if key_path.exists():
+            records = _read_verified_action_log(log_path)
+            for record in records:
+                event_id = record.get("event_id")
+                if event_id and record.get("status") == "QUARANTINE_VERIFIED":
+                    events[event_id] = {
+                        "status": "completed_execute",
+                        "mode": "EXECUTE",
+                    }
+        else:
+            archive = log_path.with_name(log_path.name + ".legacy-unsigned")
+            if archive.exists():
+                raise RuntimeError("legacy_action_log_archive_already_exists")
+            os.replace(log_path, archive)
 
     alerts_path = Path(alerts_path)
     checkpoint = {
@@ -223,6 +440,8 @@ def load_checkpoint(path, alerts_path, log_path):
     }
     save_checkpoint(path, checkpoint)
     return checkpoint
+
+
 
 
 def event_is_complete(record, execute):
@@ -284,36 +503,49 @@ def finish_checkpoint_event(checkpoint, event_id, execute, verified):
 
 
 def action_log_has_verified_event(log_path, event_id):
-    """Detect a verified action logged before a checkpoint crash."""
-    path = Path(log_path)
-    if not path.exists():
-        return False
+    """Find a verified event only after authenticating the complete log."""
+    records = _read_verified_action_log(log_path)
+    return any(
+        record.get("event_id") == event_id
+        and record.get("status") == "QUARANTINE_VERIFIED"
+        for record in records
+    )
 
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-
-        if (
-            isinstance(record, dict)
-            and record.get("event_id") == event_id
-            and record.get("status") == "QUARANTINE_VERIFIED"
-        ):
-            return True
-
-    return False
 
 
 def append_action_record(log_path, record):
-    """Append and fsync an action record before checkpoint completion."""
+    """Append a signed record, then advance the authenticated log anchor."""
     path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    if not isinstance(record, dict):
+        raise ValueError("action_record_must_be_object")
+    if "_integrity" in record or "_previous_hash" in record:
+        raise ValueError("reserved_action_record_integrity_fields")
+
+    create_key = not path.exists() or path.stat().st_size == 0
+    key = _integrity_key(path, create=create_key)
+    existing = _read_verified_action_log(path, key=key)
+
+    previous_hash = "0" * 64
+    if existing:
+        previous_hash = hashlib.sha256(
+            _canonical_json(existing[-1]).encode("utf-8")
+        ).hexdigest()
+
+    signed = dict(record)
+    signed["_previous_hash"] = previous_hash
+    signed["_integrity"] = _integrity_mac(signed, key)
+
     with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, sort_keys=True) + "\n")
+        handle.write(_canonical_json(signed) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
 
     os.chmod(path, 0o600)
+
+    updated_records = existing + [signed]
+    _write_action_log_anchor(path, updated_records, key)
 
 
 def process_checkpointed_event(

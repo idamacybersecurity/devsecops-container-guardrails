@@ -1,0 +1,41 @@
+== Environment ==
+2026-12-04T09:38:13Z
+9aaca3b
+Terraform v1.17.2
+OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026
+
+== Signature tests ==
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /home/ubuntu/ccpd-venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/ubuntu/devsecops-container-guardrails/cloud-control-plane-defense-phase3/cloud-control-plane-defense
+configfile: pytest.ini
+collecting ... collected 7 items
+
+tests/test_drift_reconciler_signature.py::test_valid_ed25519_signature_is_accepted PASSED [ 14%]
+tests/test_drift_reconciler_signature.py::test_modified_baseline_is_rejected PASSED [ 28%]
+tests/test_drift_reconciler_signature.py::test_signature_from_untrusted_key_is_rejected PASSED [ 42%]
+tests/test_drift_reconciler_signature.py::test_missing_verification_file_is_rejected[signature] PASSED [ 57%]
+tests/test_drift_reconciler_signature.py::test_missing_verification_file_is_rejected[allowed_signers] PASSED [ 71%]
+tests/test_drift_reconciler_signature.py::test_unsupported_signed_schema_is_rejected PASSED [ 85%]
+tests/test_drift_reconciler_signature.py::test_local_baseline_signing_is_disabled PASSED [100%]
+
+============================== 7 passed in 0.59s ===============================
+
+== Drift tests ==
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /home/ubuntu/ccpd-venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/ubuntu/devsecops-container-guardrails/cloud-control-plane-defense-phase3/cloud-control-plane-defense
+configfile: pytest.ini
+collecting ... collected 7 items
+
+tests/test_drift_reconciler_cloudtrail.py::test_unchanged_cloudtrail_has_no_drift PASSED [ 14%]
+tests/test_drift_reconciler_cloudtrail.py::test_changed_s3_bucket_is_detected PASSED [ 28%]
+tests/test_drift_reconciler_cloudtrail.py::test_changed_s3_key_prefix_is_detected PASSED [ 42%]
+tests/test_drift_reconciler_cloudtrail.py::test_changed_kms_key_is_detected PASSED [ 57%]
+tests/test_drift_reconciler_cloudtrail.py::test_stopped_logging_is_detected PASSED [ 71%]
+tests/test_drift_reconciler_cloudtrail.py::test_weakened_event_selectors_are_detected PASSED [ 85%]
+tests/test_drift_reconciler_cloudtrail.py::test_cloudtrail_remediation_fails_closed PASSED [100%]
+
+========================= 7 passed in 91.95s (0:01:31) =========================

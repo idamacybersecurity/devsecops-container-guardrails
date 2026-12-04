@@ -141,12 +141,20 @@ def evaluate():
         if item.get("coverage") == "detected"
         and item.get("expected_alert_counts")
     ]
+    CURRENT_NOTES = {
+        "T1548.005": "After the matrix was recorded, a project-specific privileged AssumeRole-chain heuristic (HIGH privileged_role_chain) was implemented. It is not scored as a positive because it relies on role-name conventions and does not evaluate effective IAM permissions.",
+        "T1078.004": "After the matrix was recorded, successful role assumptions are checked against configured expected-caller relationships. Detection applies only where those relationships are configured; otherwise the result is INFO telemetry. Not scored as a positive.",
+        "T1098.004": "Detects EC2 Instance Connect SendSSHPublicKey attempts as a proxy event; containment-ineligible. Does not prove persistent authorized_keys modification.",
+        "T1552.001": "Detects successful S3 GetObject requests for credential-oriented filename patterns; containment-ineligible. A filename is an indicator, not proof that the object contains credentials.",
+    }
+
     excluded = [
         {
             "technique": item["technique"],
             "name": item["name"],
             "coverage": item.get("coverage"),
             "reason": "Not labelled as a confirmed detected positive case",
+            "current_implementation_note": CURRENT_NOTES.get(item["technique"]),
         }
         for item in scenarios if item not in attack_cases
     ]

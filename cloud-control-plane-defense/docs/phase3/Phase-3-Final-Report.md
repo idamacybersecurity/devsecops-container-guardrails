@@ -34,6 +34,8 @@ The matrix contains 12 ATT&CK for Cloud technique scenarios and 18 CloudTrail-sh
 
 The matrix intentionally does not claim broad ATT&CK coverage. Several techniques produce telemetry only or no alert; the SSH scenario uses a proxy event and does not establish native provider event coverage.
 
+**Reconciliation with the current implementation.** The table above is the historical matrix as recorded. Section 3.1 records the later remediations, and Section 4 scores the current detector. Three labels changed in practice: T1548.005 is still a project-specific role-name heuristic (not effective-permission analysis); T1078.004 detects only where expected-caller relationships are configured and is otherwise INFO telemetry; T1136.003 now produces a MEDIUM alert but is scored as a miss because the metric counts HIGH and CRITICAL only. The "Not detected" rows for T1686.001, T1578.003, T1110.003, T1098.004 and T1552.001 describe the original matrix, not the current detector.
+
 **Evidence:** `docs/phase3/Deliverable-1-Adversary-Emulation-Matrix.md`; `evidence/phase3/deliverable-1/fixtures/adversary-matrix-fixtures.json`; `tests/test_phase3_adversary_matrix.py`; `evidence/phase3/deliverable-1/SHA256SUMS`.
 
 ### 3.1 Post-matrix detection remediation
@@ -59,21 +61,23 @@ The full regression suite after these remediations passed **383 tests**. This re
 
 ## 4. Deliverable 2 — Detection quality metrics
 
-The reproducible metrics harness uses fixed random seed **20261203**. The recorded dataset contains four positive fixture sequences and 1,000 synthetic benign sequences (5,000 benign events; 999 unique benign signatures).
+The reproducible metrics harness uses fixed random seed **20261203**. The recorded dataset contains eight positive fixture sequences and 1,000 synthetic benign sequences (5,000 benign events; 999 unique benign signatures).
 
 | Metric | Recorded result |
 |---|---:|
-| True positives | 4 |
+| True positives | 7 |
 | False positives | 0 |
-| False negatives | 0 |
+| False negatives | 1 |
 | True negatives | 1,000 |
 | Precision | 1.000 |
-| Recall | 1.000 |
+| Recall | 0.875 |
 | False-positive rate | 0.000 |
 
-Recorded positive-event latency: median **0.107096 ms**, p95 **0.669887 ms**. Benign-event processing latency: median **0.0186495 ms**, p95 **0.04114 ms**.
+The one false negative is T1136.003 (IAM user creation). The detector emits a MEDIUM `iam_account_creation` alert for it, but the metric counts only HIGH and CRITICAL alerts, so under that definition it is scored as a miss. The metric definition was deliberately not changed to improve the figure.
 
-These figures describe this small synthetic fixture experiment only. Four positive samples are insufficient to establish production detection performance; the p95 over four positive samples is effectively the maximum observed sample, not a stable tail-latency estimate. The zero false-positive result is not evidence of a zero production false-positive rate.
+Recorded positive-event latency (seven samples, one per alerting sequence): median **0.165582 ms**, p95 **4.287174 ms**. Benign-event processing latency: median **0.0300055 ms**, p95 **0.068684 ms**.
+
+These figures describe this small synthetic fixture experiment only. Eight positive sequences are insufficient to establish production detection performance; the p95 over seven latency samples is effectively the maximum observed sample, not a stable tail-latency estimate. The zero false-positive result is not evidence of a zero production false-positive rate.
 
 **Evidence:** `docs/phase3/Deliverable-2-Detection-Quality-Metrics.md`; `scripts/phase3_detection_quality.py`; `tests/test_phase3_detection_quality.py`; `evidence/phase3/deliverable-2/detection-quality-results.json`; `evidence/phase3/deliverable-2/SHA256SUMS`.
 
@@ -105,7 +109,7 @@ If a crash occurs after an action-log append but before anchor update, verificat
 
 ### 6.4 Regression evidence
 
-Focused detector/SQS/watcher regression: **151 passed**. Latest recorded full-project regression: **300 passed in 59.75s**. `git diff --check` reported no issues.
+Focused detector/SQS/watcher regression: **151 passed**. Full-project regression at the D4 milestone: **300 passed in 59.75s** (superseded by the final 383-test run in Section 3.1). `git diff --check` reported no issues.
 
 **Evidence:** `docs/phase3/Deliverable-4-Replay-and-Tamper-Resistance.md`; `evidence/phase3/deliverable-4/verification-summary.json`; `evidence/phase3/deliverable-4/sha256-manifest.txt`; modified detector, SQS, watcher, and test files.
 
@@ -123,8 +127,8 @@ The runbook identifies potentially chargeable services and requires explicit cos
 
 ## 8. Defects, limitations, and residual risks
 
-- ATT&CK coverage is intentionally incomplete: multiple matrix techniques are not detected.
-- Detection metrics use four positive sequences and synthetic benign traffic; they are not production estimates.
+- ATT&CK coverage is intentionally incomplete: the original matrix recorded several techniques as not detected or telemetry-only; some were remediated later (Section 3.1), and others remain partial, proxy-based or configuration-dependent.
+- Detection metrics use eight positive sequences (recall 0.875, one miss under the HIGH/CRITICAL metric) and synthetic benign traffic; they are not production estimates.
 - LocalStack cannot establish native AWS event delivery, IAM enforcement, or actual STS session-revocation semantics.
 - Real-cloud integration remains unverified; the current SQS consumer is LocalStack-coupled.
 - Detector schema-1 state is rejected; migration/replay strategy is required before upgrading any deployment with legacy state.

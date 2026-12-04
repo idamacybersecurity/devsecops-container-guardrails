@@ -6,55 +6,35 @@
   "positive_ground_truth_rule": "Only fixture scenarios with coverage='detected' and a non-empty expected_alert_counts map are positive cases.",
   "security_alert_rule": "severity HIGH or CRITICAL; INFO excluded",
   "time_metric_definition": "Monotonic elapsed time from first event submission in a sequence to the first HIGH/CRITICAL alert. Local detector processing only; excludes CloudTrail delivery, queues, watcher and SOAR.",
-  "attack_cases": 4,
+  "attack_cases": 8,
   "excluded_matrix_scenarios": [
     {
       "technique": "T1548.005",
       "name": "Temporary Elevated Cloud Access",
       "coverage": "partial_project_specific_heuristic",
-      "reason": "Not labelled as a confirmed detected positive case"
+      "reason": "Not labelled as a confirmed detected positive case",
+      "current_implementation_note": "After the matrix was recorded, a project-specific privileged AssumeRole-chain heuristic (HIGH privileged_role_chain) was implemented. It is not scored as a positive because it relies on role-name conventions and does not evaluate effective IAM permissions."
     },
     {
       "technique": "T1078.004",
       "name": "Cloud Accounts",
       "coverage": "telemetry_only",
-      "reason": "Not labelled as a confirmed detected positive case"
-    },
-    {
-      "technique": "T1686.001",
-      "name": "Cloud Firewall",
-      "coverage": "not_detected",
-      "reason": "Not labelled as a confirmed detected positive case"
-    },
-    {
-      "technique": "T1578.003",
-      "name": "Delete Cloud Instance",
-      "coverage": "not_detected",
-      "reason": "Not labelled as a confirmed detected positive case"
-    },
-    {
-      "technique": "T1136.003",
-      "name": "Cloud Account",
-      "coverage": "not_detected",
-      "reason": "Not labelled as a confirmed detected positive case"
+      "reason": "Not labelled as a confirmed detected positive case",
+      "current_implementation_note": "After the matrix was recorded, successful role assumptions are checked against configured expected-caller relationships. Detection applies only where those relationships are configured; otherwise the result is INFO telemetry. Not scored as a positive."
     },
     {
       "technique": "T1098.004",
       "name": "SSH Authorized Keys",
-      "coverage": "not_detected_proxy_event",
-      "reason": "Not labelled as a confirmed detected positive case"
-    },
-    {
-      "technique": "T1110.003",
-      "name": "Password Spraying",
-      "coverage": "weak_indicator_not_detected",
-      "reason": "Not labelled as a confirmed detected positive case"
+      "coverage": "detected_proxy_event",
+      "reason": "Not labelled as a confirmed detected positive case",
+      "current_implementation_note": "Detects EC2 Instance Connect SendSSHPublicKey attempts as a proxy event; containment-ineligible. Does not prove persistent authorized_keys modification."
     },
     {
       "technique": "T1552.001",
       "name": "Credentials In Files",
-      "coverage": "weak_indicator_not_detected",
-      "reason": "Not labelled as a confirmed detected positive case"
+      "coverage": "credential_file_access_detected_containment_ineligible",
+      "reason": "Not labelled as a confirmed detected positive case",
+      "current_implementation_note": "Detects successful S3 GetObject requests for credential-oriented filename patterns; containment-ineligible. A filename is an indicator, not proof that the object contains credentials."
     }
   ],
   "benign_cases": 1000,
@@ -88,12 +68,12 @@
   "benign_false_positive_cases": 0,
   "benign_false_positive_detection_types": {},
   "aggregate": {
-    "tp": 4,
+    "tp": 7,
     "fp": 0,
-    "fn": 0,
+    "fn": 1,
     "tn": 1000,
     "precision": 1.0,
-    "recall": 1.0,
+    "recall": 0.875,
     "false_positive_rate": 0.0
   },
   "per_technique": [
@@ -107,7 +87,7 @@
         "iam_privilege_escalation": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.669887,
+      "local_time_to_first_security_alert_ms": 4.287174,
       "false_positive_benign_sequences_by_detection_type": {
         "iam_privilege_escalation": 0
       }
@@ -122,9 +102,52 @@
         "defense_evasion": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.07547,
+      "local_time_to_first_security_alert_ms": 1.159949,
       "false_positive_benign_sequences_by_detection_type": {
         "defense_evasion": 0
+      }
+    },
+    {
+      "technique": "T1686.001",
+      "name": "Cloud Firewall",
+      "expected_alert_counts": {
+        "cloud_firewall_public_ingress": 1
+      },
+      "observed_alert_counts": {
+        "cloud_firewall_public_ingress": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.108043,
+      "false_positive_benign_sequences_by_detection_type": {
+        "cloud_firewall_public_ingress": 0
+      }
+    },
+    {
+      "technique": "T1578.003",
+      "name": "Delete Cloud Instance",
+      "expected_alert_counts": {
+        "cloud_instance_termination": 1
+      },
+      "observed_alert_counts": {
+        "cloud_instance_termination": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.065382,
+      "false_positive_benign_sequences_by_detection_type": {
+        "cloud_instance_termination": 0
+      }
+    },
+    {
+      "technique": "T1136.003",
+      "name": "Cloud Account",
+      "expected_alert_counts": {
+        "iam_account_creation": 1
+      },
+      "observed_alert_counts": {},
+      "detected": false,
+      "local_time_to_first_security_alert_ms": null,
+      "false_positive_benign_sequences_by_detection_type": {
+        "iam_account_creation": 0
       }
     },
     {
@@ -137,9 +160,24 @@
         "secret_enumeration_burst": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.138722,
+      "local_time_to_first_security_alert_ms": 0.165582,
       "false_positive_benign_sequences_by_detection_type": {
         "secret_enumeration_burst": 0
+      }
+    },
+    {
+      "technique": "T1110.003",
+      "name": "Password Spraying",
+      "expected_alert_counts": {
+        "password_spraying": 1
+      },
+      "observed_alert_counts": {
+        "password_spraying": 1
+      },
+      "detected": true,
+      "local_time_to_first_security_alert_ms": 0.210592,
+      "false_positive_benign_sequences_by_detection_type": {
+        "password_spraying": 0
       }
     },
     {
@@ -152,21 +190,21 @@
         "iam_privilege_escalation": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.043376,
+      "local_time_to_first_security_alert_ms": 0.055003,
       "false_positive_benign_sequences_by_detection_type": {
         "iam_privilege_escalation": 0
       }
     }
   ],
   "local_time_to_first_security_alert_ms": {
-    "samples": 4,
-    "median": 0.107096,
-    "p95": 0.669887
+    "samples": 7,
+    "median": 0.165582,
+    "p95": 4.287174
   },
   "benign_event_processing_latency_ms": {
     "samples": 5000,
-    "median": 0.0186495,
-    "p95": 0.04114
+    "median": 0.030005499999999997,
+    "p95": 0.068684
   },
-  "fixture_sha256": "617e3efd71eae21bd68e04c991387640a5b119bdb8730b36bab4a7ce155e86ca"
+  "fixture_sha256": "cd96d660846e14898d71028cd3a4e2c437fc4df04f71cb67ff6cdbe696f4958f"
 }

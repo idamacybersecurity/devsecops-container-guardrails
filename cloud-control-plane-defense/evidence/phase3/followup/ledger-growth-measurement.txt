@@ -1,0 +1,3 @@
+columns: ['event_id', 'fingerprint', 'processed_at']
+rows: 100000 bytes: 19644416 bytes/row: 196.4
+estimated MB per 1,000,000 events: 187.3

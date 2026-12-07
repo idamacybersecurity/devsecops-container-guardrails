@@ -441,7 +441,7 @@ The cloud-control-plane work also includes regression coverage for identity and 
 
 **Phase 3 detection coverage**
 
-Phase 3 extends the detector with eight MITRE ATT&CK for Cloud-aligned detection areas:
+Phase 3 extends the detector with eight MITRE ATT&CK for Cloud-aligned detection areas (technique IDs follow ATT&CK Enterprise v20.1):
 
 | Detection area | Behavior covered |
 |---|---|
@@ -451,12 +451,12 @@ Phase 3 extends the detector with eight MITRE ATT&CK for Cloud-aligned detection
 | T1578.003 – Cloud Instance Termination | Cloud instance termination activity |
 | T1136.003 – IAM User Creation | Successful and attempted IAM user creation |
 | T1098.004 – SSH Public-Key Delivery | EC2 Instance Connect SendSSHPublicKey attempts and outcomes, including instance and OS username attribution |
-| T1110.003 – Password Spraying | Failed AWS ConsoleLogin attempts involving distinct usernames from the same source IP and account |
-| T1552.001 – Credentials in Files | Successful S3 reads of objects whose filenames match configured credential-oriented patterns |
+| T1110.003 – Password Spraying | Failed AWS ConsoleLogin attempts involving distinct usernames from the same source IP (IPv6 grouped by /64) and account |
+| T1552.001 – Credentials in Files | Successful S3 reads of objects whose filenames match configured credential-oriented patterns (including AWS access-key exports, .pgpass, .netrc, Terraform state and variables files, and service-account keys) |
 
 The T1548.005 classification uses a project-specific role-path heuristic; it does not evaluate effective IAM permissions or represent comprehensive privilege-escalation coverage. The T1098.004 event records temporary EC2 Instance Connect public-key delivery, not proof of persistent modification to an instance's authorized_keys file.
 
-The Phase 3 regression suite completed with **383 tests passing**. This is a test-suite result, not a claim that every detection has been validated against native AWS production traffic.
+The regression suite completed with **412 tests passing** (383 before the second-review fixes, plus 29 tests for the credential-file and password-spray fixes). This is a test-suite result, not a claim that every detection has been validated against native AWS production traffic.
 
 Containment eligibility is deliberately limited. The EC2 Instance Connect public-key delivery, password-spraying, and credential-file-access detections are marked ineligible for automatic containment; the watcher and SOAR responder reject these alerts for automated quarantine. The credential-file detector records a category and SHA-256 fingerprint rather than exposing the object key. A filename match indicates a potentially sensitive target, not proof that the object contained usable credentials.
 
@@ -521,7 +521,7 @@ Testing is an important part of the project. The work uses several forms of vali
 | Runtime security | Tetragon event capture and policy enforcement |
 | Automated response | Regression tests and live container quarantine |
 | AI security | Adversarial tool-access and output-DLP tests |
-| Cloud security | Eight ATT&CK-aligned detection areas, containment-eligibility checks, fixture-based detection metrics (7 of 8 positives, no false positives on 1,000 benign sequences), and regression tests (383 passed) |
+| Cloud security | Eight ATT&CK-aligned detection areas, containment-eligibility checks, fixture-based detection metrics (7 of 8 positives, no false positives on 1,000 benign sequences), and regression tests (412 passed) |
 | Resilience | Controlled outages, restoration, and recovery measurements |
 
 Evidence is retained through test outputs, runtime logs, JSON records, container inspection, policy results, and technical reports.

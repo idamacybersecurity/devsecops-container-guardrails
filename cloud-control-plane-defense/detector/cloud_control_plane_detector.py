@@ -407,6 +407,7 @@ class CloudControlPlaneDetector:
         expected_role_callers: dict[str, list[str]] | None = None,
         password_spray_window_seconds: int = 300,
         password_spray_threshold: int = 3,
+        password_spray_max_sources: int = 10000,
     ) -> None:
         if enumeration_window_seconds <= 0:
             raise ValueError("enumeration window must be positive")
@@ -418,6 +419,8 @@ class CloudControlPlaneDetector:
             raise ValueError("password spray window must be positive")
         if password_spray_threshold < 3:
             raise ValueError("password spray threshold must be at least 3")
+        if password_spray_max_sources < 1:
+            raise ValueError("password spray source limit must be positive")
 
         self.enumeration_window = timedelta(
             seconds=enumeration_window_seconds
@@ -426,6 +429,8 @@ class CloudControlPlaneDetector:
         self.deduplication_limit = deduplication_limit
         self._password_spray_window_seconds = password_spray_window_seconds
         self._password_spray_threshold = password_spray_threshold
+        self._password_spray_max_sources = password_spray_max_sources
+        self.password_spray_evictions = 0
 
         self._approved_changes: dict[str, frozenset[str]] = {}
         for role_arn, events in (approved_changes or {}).items():
@@ -804,6 +809,38 @@ class CloudControlPlaneDetector:
             self._ambiguous_sessions.pop(expired, None)
             self._ambiguous_session_truncated.discard(expired)
 
+    def _evict_password_spray_state(
+        self,
+        attempts: dict,
+        alerted: dict,
+        cutoff: datetime,
+    ) -> None:
+        """Make room for a new source in the bounded spray-tracking table.
+
+        Entries whose newest attempt is older than the window are dropped
+        first. Only if every tracked source is still live is the weakest one
+        (fewest distinct usernames, then oldest activity) evicted, and each
+        such eviction is counted in password_spray_evictions.
+        """
+        for stale_key in [
+            k for k, t in attempts.items()
+            if not t or max(t.values()) < cutoff
+        ]:
+            attempts.pop(stale_key, None)
+            alerted.pop(stale_key, None)
+
+        limit = getattr(self, "_password_spray_max_sources", 10000)
+        while len(attempts) >= limit:
+            weakest = min(
+                attempts,
+                key=lambda k: (len(attempts[k]), max(attempts[k].values())),
+            )
+            attempts.pop(weakest, None)
+            alerted.pop(weakest, None)
+            self.password_spray_evictions = (
+                getattr(self, "password_spray_evictions", 0) + 1
+            )
+
     def _track_password_spraying(
         self, event: ParsedEvent
     ) -> list[dict[str, Any]]:
@@ -833,16 +870,28 @@ class CloudControlPlaneDetector:
         window = getattr(self, "_password_spray_window_seconds", 300)
         threshold = getattr(self, "_password_spray_threshold", 3)
         now = event.event_time
-        key = (event.account_id, source_ip)
+        if ipaddress.ip_address(source_ip).version == 6:
+            # Group IPv6 sources by /64 so rotating addresses inside one
+            # prefix cannot split the correlation across many keys.
+            source_network = str(
+                ipaddress.ip_network(f"{source_ip}/64", strict=False)
+            )
+        else:
+            source_network = source_ip
+        key = (event.account_id, source_network)
 
         attempts = self.__dict__.setdefault("_password_spray_attempts", {})
         alerted = self.__dict__.setdefault("_password_spray_alerted_at", {})
 
-        # Bound the number of tracked account/IP pairs.
-        if key not in attempts and len(attempts) >= 1000:
-            oldest_key = next(iter(attempts))
-            attempts.pop(oldest_key, None)
-            alerted.pop(oldest_key, None)
+        # Bound the number of tracked account/source pairs. Expired entries
+        # are dropped first; a live entry is evicted only when every tracked
+        # source is still inside the correlation window.
+        if key not in attempts and len(attempts) >= getattr(
+            self, "_password_spray_max_sources", 10000
+        ):
+            self._evict_password_spray_state(
+                attempts, alerted, now - timedelta(seconds=window)
+            )
 
         targets = attempts.setdefault(key, {})
         cutoff = now - timedelta(seconds=window)
@@ -872,6 +921,7 @@ class CloudControlPlaneDetector:
             "HIGH",
             "Multiple distinct usernames received failed console login attempts from one source IP.",
             source_ip=source_ip,
+            source_network=source_network,
             distinct_target_count=len(targets),
             threshold=threshold,
             window_seconds=window,
@@ -1215,25 +1265,50 @@ class CloudControlPlaneDetector:
             not isinstance(object_key, str)
             or not object_key
             or len(object_key) > 2048
-            or "\\x00" in object_key
+            or "\x00" in object_key
         ):
             return []
 
         filename = object_key.rsplit("/", 1)[-1].casefold()
 
-        if filename == ".env" or filename.startswith(".env."):
+        if (
+            filename == ".env"
+            or filename.startswith(".env.")
+            or filename.endswith(".env")
+        ):
             category = "environment_file"
         elif filename in {
             "credentials", "credentials.json", "credentials.yaml",
-            "credentials.yml", "credentials.toml",
+            "credentials.yml", "credentials.toml", ".pgpass", ".netrc",
         }:
             category = "credential_store"
-        elif filename in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"}:
+        elif (
+            filename in {"credentials.csv", "rootkey.csv"}
+            or filename.endswith("accesskeys.csv")
+            or filename.endswith("_credentials.csv")
+        ):
+            category = "access_key_export"
+        elif filename in {
+            f"{name}{extension}"
+            for name in ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
+            for extension in ("", ".pem", ".key", ".ppk")
+        }:
             category = "private_key"
         elif filename in {
             "secrets.json", "secrets.yaml", "secrets.yml", "secrets.toml",
         }:
             category = "secrets_file"
+        elif (
+            filename.endswith(("service-account.json", "service_account.json"))
+            or filename == "serviceaccount.json"
+        ):
+            category = "service_account_key"
+        elif (
+            filename == "terraform.tfstate"
+            or filename.startswith("terraform.tfstate.")
+            or filename.endswith((".tfvars", ".tfvars.json"))
+        ):
+            category = "terraform_state_or_variables"
         elif filename == "kubeconfig" or filename.endswith(".kubeconfig"):
             category = "kubernetes_config"
         else:

@@ -162,7 +162,7 @@ In particular:
    the key and associated files may defeat these integrity checks.
 2. HMAC provides integrity and authenticity relative to possession of the
    secret key; it does not provide independent remote attestation.
-3. The SQS ledger grows because event IDs are no longer automatically expired.
+3. The SQS ledger grows because event IDs are no longer automatically expired and are never pruned. A local measurement with the real schema (100,000 UUID-style event IDs, evidence/phase3/followup/ledger-growth-measurement.txt) gave about 196 bytes per event, or about 187 MB per million events. Deleting old records would let an old event ID be replayed, or reused with a different payload, after it expired, so operators should monitor the ledger file size, plan capacity from this figure, and archive or rotate it only under a controlled procedure that accepts the loss of replay protection for the archived period.
 4. Detector schema-v1 state is not transparently migrated.
 5. An interrupted action-log/anchor update causes fail-closed verification.
    Recovery is an operational procedure, not an automatic repair.

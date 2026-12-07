@@ -15,6 +15,8 @@ The work follows the six Phase 3 requirements: (1) adversary emulation matrix, (
 
 ## 3. Deliverable 1 — Adversary emulation matrix
 
+**ATT&CK version.** Technique IDs follow MITRE ATT&CK Enterprise v20 (v20.1, released 5 November 2026). The T1685 and T1686 IDs were introduced in v19 (April 2026); earlier versions list the same techniques as T1562.008 (Disable or Modify Cloud Logs) and T1562.007 (Disable or Modify Cloud Firewall).
+
 The matrix contains 12 ATT&CK for Cloud technique scenarios and 18 CloudTrail-shaped event records, with expected detection/response and explicit coverage outcomes.
 
 | ATT&CK ID | Technique | Observed result | Coverage |
@@ -50,14 +52,14 @@ After the original adversary-emulation matrix was recorded, eight detection gaps
 | T1578.003 | Cloud Instance Termination | Detects supported cloud instance termination activity. |
 | T1136.003 | IAM User Creation | Detects CreateUser activity and distinguishes successful from attempted operations. |
 | T1098.004 | SSH Public-Key Delivery | Detects EC2 Instance Connect SendSSHPublicKey attempts and outcomes, with validated instance and OS username attribution. This does not prove persistent modification of an instance's authorized_keys file. |
-| T1110.003 | Password Spraying | Correlates failed AWS ConsoleLogin events involving at least three distinct valid usernames from the same valid source IP and AWS account within a configurable five-minute default window. |
-| T1552.001 | Credentials in Files | Detects successful S3 GetObject requests for objects matching configured credential-oriented filename patterns. It records a category and SHA-256 fingerprint rather than exposing the object key. |
+| T1110.003 | Password Spraying | Correlates failed AWS ConsoleLogin events involving at least three distinct valid usernames from the same valid source IP and AWS account within a configurable five-minute default window. IPv6 sources are grouped by /64 prefix so rotating addresses inside one prefix are still correlated. The tracking table holds up to 10,000 account/source pairs (configurable); expired entries are evicted first, a live entry is evicted only when every tracked source is still inside the window, and each such eviction is counted. State is held in memory and is lost when the detector restarts. |
+| T1552.001 | Credentials in Files | Detects successful S3 GetObject requests for objects matching configured credential-oriented filename patterns. It records a category and SHA-256 fingerprint rather than exposing the object key. Covered names include .env and *.env files, credentials files (.json, .yaml, .yml, .toml, .csv), AWS access-key exports (credentials.csv, accessKeys.csv, rootkey.csv), .pgpass, .netrc, SSH private-key names (including .pem, .key, .ppk), service-account.json, terraform.tfstate, *.tfvars, secrets.* files and kubeconfig files. Keys containing a NUL byte are ignored. Matching is by filename only: renamed, archived or compressed files, credentials embedded inside other objects, and names outside this set are not detected. |
 
-The full regression suite after these remediations passed **383 tests**. This result is local automated test evidence; it does not establish detection effectiveness against all attack variations or native AWS production traffic.
+The full regression suite after these remediations passed **383 tests**. After the second-review fixes (credential-file patterns, the NUL-byte check and the password-spraying state) it passes **412 tests**: 383 plus 22 credential-file tests and 7 password-spraying tests (log: evidence/phase3/followup/full-regression-after-review2.txt). This result is local automated test evidence; it does not establish detection effectiveness against all attack variations or native AWS production traffic.
 
 **Containment boundaries:** T1098.004 public-key delivery, T1110.003 password spraying, and T1552.001 credential-file access are explicitly marked ineligible for automatic containment. The watcher and SOAR responder reject these alert classes for automated quarantine. A credential-oriented filename is an indicator of a potentially sensitive target, not proof that the object contains valid credentials. Password-spraying correlation does not establish that an attempted password was correct or that an account was compromised.
 
-**Evidence:** detector and consumer implementation; Phase 3 adversary-matrix tests and fixtures; watcher and SOAR containment-eligibility tests; recorded full-regression result of 383 passed.
+**Evidence:** detector and consumer implementation; Phase 3 adversary-matrix tests and fixtures; watcher and SOAR containment-eligibility tests; recorded full-regression results of 383 passed, then 412 passed after the second-review fixes.
 
 ## 4. Deliverable 2 — Detection quality metrics
 
@@ -75,7 +77,7 @@ The reproducible metrics harness uses fixed random seed **20261203**. The record
 
 The one false negative is T1136.003 (IAM user creation). The detector emits a MEDIUM `iam_account_creation` alert for it, but the metric counts only HIGH and CRITICAL alerts, so under that definition it is scored as a miss. The metric definition was deliberately not changed to improve the figure.
 
-Recorded positive-event latency (seven samples, one per alerting sequence): median **0.165582 ms**, p95 **4.287174 ms**. Benign-event processing latency: median **0.0300055 ms**, p95 **0.068684 ms**.
+Recorded positive-event latency (seven samples, one per alerting sequence): median **0.18095 ms**, p95 **2.461031 ms**. Benign-event processing latency: median **0.0410085 ms**, p95 **0.064357 ms**.
 
 These figures describe this small synthetic fixture experiment only. Eight positive sequences are insufficient to establish production detection performance; the p95 over seven latency samples is effectively the maximum observed sample, not a stable tail-latency estimate. The zero false-positive result is not evidence of a zero production false-positive rate.
 
@@ -83,7 +85,7 @@ These figures describe this small synthetic fixture experiment only. Eight posit
 
 ## 5. Deliverable 3 — Responder safety
 
-Responder safeguards validate protected-principal configuration and prevent quarantine of root, break-glass, and configured protected principals. The watcher and CLI load the protection configuration. Tests cover the guardrails, dry-run behavior, idempotence, and rollback/restoration paths.
+Responder safeguards validate protected-principal configuration and prevent quarantine of root, break-glass, and configured protected principals. The committed config/soar.json lists only one break-glass role and an empty protected_principals list, so administrator roles are protected only when they are added to the configuration. The watcher and CLI load the protection configuration. Tests cover the guardrails, dry-run behavior, idempotence, and rollback/restoration paths.
 
 Recorded validation: 80 focused responder tests passed; the full suite at the D3 milestone passed 290 tests; seven drift tests passed; configuration JSON validation and `git diff --check` passed. D3 was committed as `f13e444` (`Add Phase 3 responder safety protections`) on `phase3-adversary-matrix`; the tree was clean at that milestone.
 
@@ -100,6 +102,8 @@ Detector state schema is version 2 and binds each processed event ID to a SHA-25
 ### 6.2 Durable SQS ledger
 
 The SQS ledger stores one fingerprint per event ID and no longer expires processed IDs after 14 days. Exact replay is suppressed; conflicting payload reuse is rejected before detector processing and is not acknowledged. Legacy ledger migration is transactional and fails closed if one old event ID maps to multiple fingerprints. Indefinite retention means ledger growth requires an explicit maintenance/retention strategy.
+
+**Ledger retention and growth.** Records are never pruned. This is deliberate: deleting an old record would let an old event ID be replayed, or reused with a different payload, after it expired, which is the case DEF-1 and DEF-2 close. Each record holds the event ID, a SHA-256 fingerprint and a timestamp. A local measurement with the real schema (100,000 UUID-style event IDs; evidence/phase3/followup/ledger-growth-measurement.txt) gave about 196 bytes per event, or about 187 MB per million events, so growth is slow but has no ceiling. Operators should monitor the ledger file size and plan capacity from this figure. The absence of automatic pruning is listed under Limitations.
 
 ### 6.3 Watcher integrity
 
@@ -129,10 +133,13 @@ The runbook identifies potentially chargeable services and requires explicit cos
 
 - ATT&CK coverage is intentionally incomplete: the original matrix recorded several techniques as not detected or telemetry-only; some were remediated later (Section 3.1), and others remain partial, proxy-based or configuration-dependent.
 - Detection metrics use eight positive sequences (recall 0.875, one miss under the HIGH/CRITICAL metric) and synthetic benign traffic; they are not production estimates.
+- Credential-file detection (T1552.001) matches filenames only. Renamed, archived or compressed files, credentials embedded inside other objects, and filename patterns outside the covered set are not detected.
+- Password-spraying correlation (T1110.003) keeps its state in memory, so a detector restart discards it. Once the 10,000-pair table is full of live entries, a flood of distinct sources can still force out tracked sources (each forced eviction is counted). Attempts spread across many networks, or slower than the correlation window, are not correlated; IPv6 sources are grouped by /64.
+- Administrator protection depends on configuration: the committed config/soar.json protects the root principal and one break-glass role and sets protected_principals to an empty list, so administrator roles are not protected until they are added.
 - LocalStack cannot establish native AWS event delivery, IAM enforcement, or actual STS session-revocation semantics.
 - Real-cloud integration remains unverified; the current SQS consumer is LocalStack-coupled.
 - Detector schema-1 state is rejected; migration/replay strategy is required before upgrading any deployment with legacy state.
-- SQS deduplication records are retained indefinitely; operational ledger maintenance is not yet defined.
+- SQS deduplication records are retained indefinitely and are never pruned (about 196 bytes per event, about 187 MB per million events); operators must monitor the ledger size and plan capacity (Section 6.2).
 - Watcher integrity key and anchor share a host trust boundary; a privileged host compromise is out of scope.
 - A crash between action-log append and anchor update intentionally causes fail-closed behavior and requires controlled recovery.
 - No paid account, live AWS resource, or real-cloud test was used in this phase.

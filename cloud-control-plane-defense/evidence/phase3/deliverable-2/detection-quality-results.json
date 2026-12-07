@@ -87,7 +87,7 @@
         "iam_privilege_escalation": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 4.287174,
+      "local_time_to_first_security_alert_ms": 2.461031,
       "false_positive_benign_sequences_by_detection_type": {
         "iam_privilege_escalation": 0
       }
@@ -102,7 +102,7 @@
         "defense_evasion": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 1.159949,
+      "local_time_to_first_security_alert_ms": 0.18095,
       "false_positive_benign_sequences_by_detection_type": {
         "defense_evasion": 0
       }
@@ -117,7 +117,7 @@
         "cloud_firewall_public_ingress": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.108043,
+      "local_time_to_first_security_alert_ms": 0.11644,
       "false_positive_benign_sequences_by_detection_type": {
         "cloud_firewall_public_ingress": 0
       }
@@ -132,7 +132,7 @@
         "cloud_instance_termination": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.065382,
+      "local_time_to_first_security_alert_ms": 0.094044,
       "false_positive_benign_sequences_by_detection_type": {
         "cloud_instance_termination": 0
       }
@@ -160,7 +160,7 @@
         "secret_enumeration_burst": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.165582,
+      "local_time_to_first_security_alert_ms": 0.219538,
       "false_positive_benign_sequences_by_detection_type": {
         "secret_enumeration_burst": 0
       }
@@ -175,7 +175,7 @@
         "password_spraying": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.210592,
+      "local_time_to_first_security_alert_ms": 0.276937,
       "false_positive_benign_sequences_by_detection_type": {
         "password_spraying": 0
       }
@@ -190,7 +190,7 @@
         "iam_privilege_escalation": 1
       },
       "detected": true,
-      "local_time_to_first_security_alert_ms": 0.055003,
+      "local_time_to_first_security_alert_ms": 0.077971,
       "false_positive_benign_sequences_by_detection_type": {
         "iam_privilege_escalation": 0
       }
@@ -198,13 +198,13 @@
   ],
   "local_time_to_first_security_alert_ms": {
     "samples": 7,
-    "median": 0.165582,
-    "p95": 4.287174
+    "median": 0.18095,
+    "p95": 2.461031
   },
   "benign_event_processing_latency_ms": {
     "samples": 5000,
-    "median": 0.030005499999999997,
-    "p95": 0.068684
+    "median": 0.0410085,
+    "p95": 0.064357
   },
   "fixture_sha256": "cd96d660846e14898d71028cd3a4e2c437fc4df04f71cb67ff6cdbe696f4958f"
 }

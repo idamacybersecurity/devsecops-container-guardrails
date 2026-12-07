@@ -96,8 +96,8 @@ Excluding these scenarios avoids treating unsupported or insufficiently grounded
 
 | Measurement | Samples | Median (ms) | P95 (ms) |
 |---|---:|---:|---:|
-| Local time to first security alert in positive sequences | 7 | 0.165582 | 4.287174 |
-| Benign event detector processing | 5,000 | 0.0300055 | 0.068684 |
+| Local time to first security alert in positive sequences | 7 | 0.18095 | 2.461031 |
+| Benign event detector processing | 5,000 | 0.0410085 | 0.064357 |
 
 The positive-sequence metric measures monotonic elapsed time from first event submission in a sequence until its first HIGH/CRITICAL alert, as defined by the evaluator.
 

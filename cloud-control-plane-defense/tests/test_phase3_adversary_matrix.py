@@ -609,3 +609,174 @@ def test_replayable_adversary_matrix_fixture(scenario):
 
     actual_watcher_eligibility = any(actionable(alert) for alert in observed)
     assert actual_watcher_eligibility is scenario["watcher_eligible"]
+
+
+
+def _credential_file_alerts(object_key, event_id="p3-t1552-001-extra"):
+    detector = CloudControlPlaneDetector()
+    alerts = detector.process_event(make_event(
+        event_id,
+        "GetObject",
+        "s3.amazonaws.com",
+        caller_arn=USER_ARN,
+        caller_type="IAMUser",
+        request={"bucketName": "phase3-fixture-bucket", "key": object_key},
+    ))
+    return [a for a in alerts if a["detection_type"] == "credential_file_access"]
+
+
+@pytest.mark.parametrize(
+    ("object_key", "expected_category"),
+    [
+        ("exports/credentials.csv", "access_key_export"),
+        ("exports/accessKeys.csv", "access_key_export"),
+        ("exports/alice_accessKeys.csv", "access_key_export"),
+        ("exports/rootkey.csv", "access_key_export"),
+        ("deploy/prod.env", "environment_file"),
+        ("deploy/config.env", "environment_file"),
+        ("infra/terraform.tfstate", "terraform_state_or_variables"),
+        ("infra/terraform.tfstate.backup", "terraform_state_or_variables"),
+        ("infra/terraform.tfvars", "terraform_state_or_variables"),
+        ("infra/prod.tfvars.json", "terraform_state_or_variables"),
+        ("home/user/.pgpass", "credential_store"),
+        ("home/user/.netrc", "credential_store"),
+        ("keys/id_rsa.pem", "private_key"),
+        ("keys/id_ed25519.key", "private_key"),
+        ("keys/service-account.json", "service_account_key"),
+        ("keys/service_account.json", "service_account_key"),
+    ],
+)
+def test_t1552_001_additional_credential_filenames_are_detected(
+    object_key, expected_category
+):
+    matches = _credential_file_alerts(object_key)
+    assert len(matches) == 1
+    alert = matches[0]
+    assert alert["severity"] == "HIGH"
+    assert alert["metadata"]["file_category"] == expected_category
+    assert alert["metadata"]["containment_eligible"] is False
+    assert object_key not in json.dumps(alert)
+
+
+@pytest.mark.parametrize(
+    "object_key",
+    [
+        "docs/credentials-howto.md",
+        "reports/accesskeys.txt",
+        "src/environment.txt",
+        "docs/terraform.md",
+    ],
+)
+def test_t1552_001_similar_but_unrelated_filenames_are_ignored(object_key):
+    assert _credential_file_alerts(object_key) == []
+
+
+def test_t1552_001_literal_backslash_x00_text_does_not_evade_detection():
+    # The four characters backslash, x, 0, 0 are ordinary key text, not a NUL byte.
+    object_key = "x/a\\x00b/.env"
+    assert len(_credential_file_alerts(object_key)) == 1
+
+
+def test_t1552_001_real_nul_byte_in_key_is_ignored():
+    object_key = "x/a\x00b/.env"
+    assert _credential_file_alerts(object_key) == []
+
+
+
+def _spray_alerts(detector, events):
+    observed = []
+    for event in events:
+        observed.extend(detector.process_event(event))
+    return [a for a in observed if a["detection_type"] == "password_spraying"]
+
+
+def _flood_events(count):
+    return [
+        _password_spray_event(
+            f"p3-flood-{i}", f"noise-{i}", "2026-12-02T10:00:02Z",
+            source_ip=f"198.18.{i // 256}.{i % 256}",
+        )
+        for i in range(count)
+    ]
+
+
+@pytest.mark.parametrize(("limit", "flood"), [(50, 60), (None, 1001)])
+def test_t1110_003_source_flood_does_not_evict_a_partially_correlated_source(
+    limit, flood
+):
+    detector = (
+        CloudControlPlaneDetector()
+        if limit is None
+        else CloudControlPlaneDetector(password_spray_max_sources=limit)
+    )
+    events = [
+        _password_spray_event("p3-flood-a1", "user-a", "2026-12-02T10:00:00Z"),
+        _password_spray_event("p3-flood-a2", "user-b", "2026-12-02T10:00:01Z"),
+        *_flood_events(flood),
+        _password_spray_event("p3-flood-a3", "user-c", "2026-12-02T10:00:03Z"),
+    ]
+    alerts = _spray_alerts(detector, events)
+    assert len(alerts) == 1
+    assert alerts[0]["metadata"]["source_ip"] == "198.51.100.25"
+
+
+def test_t1110_003_expired_sources_are_evicted_before_live_ones():
+    detector = CloudControlPlaneDetector(password_spray_max_sources=3)
+    events = [
+        _password_spray_event(
+            f"p3-exp-{i}", f"user-{i}", "2026-12-02T10:00:00Z",
+            source_ip=f"203.0.113.{i}",
+        )
+        for i in range(3)
+    ]
+    events.append(_password_spray_event(
+        "p3-exp-new", "user-new", "2026-12-02T10:30:00Z",
+        source_ip="203.0.113.99",
+    ))
+    _spray_alerts(detector, events)
+    assert detector.password_spray_evictions == 0
+
+
+def test_t1110_003_live_eviction_is_counted():
+    detector = CloudControlPlaneDetector(password_spray_max_sources=2)
+    events = [
+        _password_spray_event(
+            f"p3-live-{i}", f"user-{i}", "2026-12-02T10:00:00Z",
+            source_ip=f"203.0.113.{i}",
+        )
+        for i in range(3)
+    ]
+    _spray_alerts(detector, events)
+    assert detector.password_spray_evictions == 1
+
+
+def test_t1110_003_ipv6_addresses_in_one_slash_64_are_correlated():
+    detector = CloudControlPlaneDetector()
+    events = [
+        _password_spray_event(
+            f"p3-v6-{i}", f"user-{i}", f"2026-12-02T10:00:0{i}Z",
+            source_ip=f"2001:db8:abcd:12::{i + 1}",
+        )
+        for i in range(3)
+    ]
+    alerts = _spray_alerts(detector, events)
+    assert len(alerts) == 1
+    assert alerts[0]["metadata"]["source_network"] == "2001:db8:abcd:12::/64"
+    assert alerts[0]["metadata"]["source_ip"] == "2001:db8:abcd:12::3"
+
+
+def test_t1110_003_different_slash_64_prefixes_are_not_merged():
+    detector = CloudControlPlaneDetector()
+    events = [
+        _password_spray_event(
+            f"p3-v6n-{i}", f"user-{i}", f"2026-12-02T10:00:0{i}Z",
+            source_ip=f"2001:db8:abcd:{i + 1}::1",
+        )
+        for i in range(3)
+    ]
+    assert _spray_alerts(detector, events) == []
+
+
+def test_t1110_003_source_limit_must_be_positive():
+    with pytest.raises(ValueError):
+        CloudControlPlaneDetector(password_spray_max_sources=0)

@@ -32,7 +32,6 @@ It is developed and validated through practical security implementations, contro
 - [Execution Environments](#execution-environments)
 - [Repository Structure](#repository-structure)
 - [Security Design Principles](#security-design-principles)
-- [Known Limitations and Further Work](#known-limitations-and-further-work)
 - [Project Scope](#project-scope)
 
 ---
@@ -463,6 +462,46 @@ Containment eligibility is deliberately limited. The EC2 Instance Connect public
 
 Password-spraying detection correlates failed AWS ConsoleLogin events by valid source IP and account, using distinct usernames within a configurable time window. It does not establish that any attempted password was correct or that an account was compromised.
 
+**Detection assurance and real-cloud readiness**
+
+This work also adds measured detection quality, responder safety, replay and tamper resistance, and a zero-cost real-cloud readiness plan. The write-ups are in [`cloud-control-plane-defense/docs/phase3/`](cloud-control-plane-defense/docs/phase3/) and the evidence is in [`cloud-control-plane-defense/evidence/phase3/`](cloud-control-plane-defense/evidence/phase3/).
+
+*Detection quality (fixed seed 20261203).* The evaluation uses eight positive attack sequences and 1,000 synthetic benign sequences (5,000 events). Only HIGH and CRITICAL alerts count as detections.
+
+| Measure | Result |
+|---|---:|
+| True positives | 7 |
+| False positives | 0 |
+| False negatives | 1 |
+| True negatives | 1,000 |
+| Precision | 100% |
+| Recall | 87.5% |
+| False-positive rate | 0% |
+| Local time to first alert (7 samples) | median ≈ 0.17 ms, p95 ≈ 4.29 ms |
+
+The one miss is T1136.003 (IAM user creation). The detector raises a MEDIUM `iam_account_creation` alert, but the metric counts only HIGH and CRITICAL alerts, so the sequence is scored as a false negative. The metric definition was not changed to improve the figure. Four scenarios (T1548.005, T1078.004, T1098.004, T1552.001) are excluded from scoring because they are, respectively, a project-specific heuristic, a configuration-dependent check, a proxy event and a filename-based indicator. These are fixture-based measurements: they are not production performance estimates, the latencies cover local detector processing only and vary between runs, and zero false positives on synthetic traffic does not establish a zero production false-positive rate.
+
+*Responder safety, replay and tamper resistance.*
+
+- Protected-principal configuration prevents quarantine of root, break-glass and configured protected principals.
+- The detector binds each event ID to a SHA-256 fingerprint of its payload. Exact replays are suppressed and reuse of an ID with a different payload is rejected.
+- A durable SQS ledger keeps one fingerprint per event ID.
+- Watcher checkpoints are authenticated with HMAC-SHA256, and the action log is hash-chained with an authenticated anchor. Modified, reordered, deleted, truncated and missing-anchor cases fail closed. The key and anchor share a host trust boundary, so a fully privileged host compromise is out of scope.
+
+*Validation.* The final tree passes 383 tests. A fresh checkout passes 376; the seven drift-reconciler tests additionally need the git-ignored Terraform state file and pass when it is present. The signature tests (6 test functions, 7 cases) and the 7 drift tests passed with Terraform and `ssh-keygen` available. The 24-entry SHA-256 evidence manifest verifies 24 of 24.
+
+*Real-cloud readiness.* A runbook documents what LocalStack cannot prove (native CloudTrail delivery, StopLogging attribution, STS session-revocation semantics, IAM enforcement and EventBridge-to-SQS delivery). It lists potentially chargeable AWS services that need explicit cost review before any real-cloud test. The current implementation is LocalStack-oriented, and changing only the endpoint is not sufficient. No live AWS testing has been performed, and no paid AWS account or resources were used.
+
+To reproduce the detection-quality run:
+
+```bash
+cd cloud-control-plane-defense
+python3 scripts/phase3_detection_quality.py
+python -m pytest -q
+```
+
+The counts are seeded and stable. Re-running rewrites the results JSON (latencies change), which changes its checksum in the evidence manifest.
+
 **Cost boundary:** The documented target for this environment is $0.00 in AWS service spend, using the existing host, open-source components, and the free LocalStack tier. AWS services are emulated locally; this should not be confused with a production AWS deployment.
 
 ---
@@ -482,7 +521,7 @@ Testing is an important part of the project. The work uses several forms of vali
 | Runtime security | Tetragon event capture and policy enforcement |
 | Automated response | Regression tests and live container quarantine |
 | AI security | Adversarial tool-access and output-DLP tests |
-| Cloud security | Eight Phase 3 detection areas, containment-eligibility checks, and regression tests (383 passed) |
+| Cloud security | Eight ATT&CK-aligned detection areas, containment-eligibility checks, fixture-based detection metrics (7 of 8 positives, no false positives on 1,000 benign sequences), and regression tests (383 passed) |
 | Resilience | Controlled outages, restoration, and recovery measurements |
 
 Evidence is retained through test outputs, runtime logs, JSON records, container inspection, policy results, and technical reports.
@@ -563,29 +602,6 @@ The project applies the following engineering principles:
 - **Safe experimentation:** destructive resilience tests require explicit authorization and bounded targets.
 - **Evidence-based validation:** implementation, configuration, and demonstrated behavior are reported separately.
 - **Cost awareness:** local and open-source approaches are preferred where they can meet the engineering objective.
-
----
-
-## Known Limitations and Further Work
-
-This is an evolving security engineering project, not a claim of a fully production-certified platform.
-
-Important limitations include:
-
-1. **Kubernetes admission performance:** the 30-second webhook timeout has constrained some signed-image admission tests. The sub-500 ms performance target has not been demonstrated.
-2. **Image-verification caching:** cache configuration exists, but cache-hit performance benefits have not been conclusively established.
-3. **OCI artifact mirroring:** the local Zot verification path has been explored, but it should not be presented as a fully proven replacement for every remote keyless verification scenario.
-4. **Workload identity:** the available SPIFFE/SPIRE evidence does not establish image-digest selector enforcement.
-5. **Runtime observability:** controlled detections and recovery tests do not prove zero event loss under sustained telemetry backpressure or storage saturation.
-6. **AI security:** the tests use controlled workloads and synthetic data. They do not establish immunity to every prompt-injection or model-abuse technique.
-7. **Production deployment:** the Kubernetes work has been validated in local k3s environments, not through a complete managed EKS production deployment.
-8. **Cloud control-plane defense:** LocalStack provides a useful emulation environment but does not replace validation against every native AWS service behavior.
-9. **Cross-component integration:** some capabilities have been validated independently. Their combined behavior should not be assumed unless a corresponding end-to-end test demonstrates it.
-10. **Portability:** the original local TruffleHog pre-commit hook uses a Windows-specific binary path and requires portability improvements.
-
-11. **Phase 3 detection scope:** detections are based on the documented CloudTrail event types, fields, correlation windows, and filename patterns. They do not establish that every related attack technique will be detected, that a credential-looking file contains valid secrets, or that a detected attempt resulted in compromise. Three detection classes are explicitly excluded from automatic containment.
-
-Further work should prioritize repeatable admission-performance testing, expanded runtime resilience testing, additional end-to-end integration evidence, and portability improvements.
 
 ---
 

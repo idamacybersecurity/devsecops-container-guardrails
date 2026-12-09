@@ -1220,3 +1220,272 @@ def test_password_spraying_is_explicitly_rejected_for_containment():
         responder.plan(alert)
 
     assert iam.mutations == []
+
+
+def test_pre_mutation_callback_runs_before_iam_mutations():
+    responder, iam = make_responder()
+    captured = []
+
+    def persist(snapshot):
+        assert iam.mutations == []
+        captured.append(snapshot)
+
+    result = responder.execute(
+        make_alert(USER_ARN),
+        before_mutation=persist,
+    )
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert len(captured) == 1
+    assert len(iam.mutations) > 0
+
+    snapshot = captured[0]
+
+    assert snapshot["version"] == 1
+    assert snapshot["event_id"] == "test-event-001"
+    assert snapshot["account_id"] == ACCOUNT
+    assert len(snapshot["principals"]) == 1
+
+    principal = snapshot["principals"][0]
+
+    assert principal["principal"]["arn"] == USER_ARN
+
+    assert principal["intended_policies"][
+        "CCPDQuarantineDenyAll"
+    ] == DENY_ALL_DOCUMENT
+
+    assert (
+        "AWSRevokeOlderSessions"
+        in principal["intended_policies"]
+    )
+
+    assert any(
+        key["status"] == "Active"
+        for key in principal["access_keys"]
+    )
+
+
+@pytest.mark.parametrize("caller", [
+    USER_ARN,
+    SESSION_ARN,
+])
+def test_pre_mutation_callback_failure_blocks_containment(caller):
+    responder, iam = make_responder()
+    original_keys = [dict(key) for key in iam.keys]
+
+    def persist(snapshot):
+        raise OSError("simulated persistence failure")
+
+    with pytest.raises(
+        ResponderError,
+        match="pre_mutation_guard_failed_no_mutations",
+    ):
+        responder.execute(
+            make_alert(caller),
+            before_mutation=persist,
+        )
+
+    assert iam.mutations == []
+    assert iam.policies == {}
+    assert iam.keys == original_keys
+
+
+def test_pre_mutation_snapshot_capture_failure_blocks_callback(
+    monkeypatch,
+):
+    responder, iam = make_responder()
+    callback_calls = []
+
+    def fail_snapshot(target):
+        raise RuntimeError("simulated snapshot failure")
+
+    monkeypatch.setattr(
+        responder,
+        "_snapshot_principal_state",
+        fail_snapshot,
+    )
+
+    with pytest.raises(
+        ResponderError,
+        match="rollback_state_capture_failed_no_mutations",
+    ):
+        responder.execute(
+            make_alert(USER_ARN),
+            before_mutation=callback_calls.append,
+        )
+
+    assert callback_calls == []
+    assert iam.mutations == []
+
+
+def test_pre_mutation_callback_receives_isolated_snapshot():
+    responder, iam = make_responder()
+
+    def persist(snapshot):
+        snapshot["event_id"] = "modified-event"
+        snapshot["principals"][0]["access_keys"].clear()
+
+        snapshot["principals"][0][
+            "intended_policies"
+        ]["CCPDQuarantineDenyAll"]["Statement"].clear()
+
+        snapshot["principals"].clear()
+
+    result = responder.execute(
+        make_alert(USER_ARN),
+        before_mutation=persist,
+    )
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+
+    rollback = result["rollback_state"]
+
+    assert rollback["event_id"] == "test-event-001"
+    assert len(rollback["principals"]) == 1
+
+    principal = rollback["principals"][0]
+
+    assert len(principal["access_keys"]) == 2
+
+    assert principal["applied_policies"][
+        "CCPDQuarantineDenyAll"
+    ] == DENY_ALL_DOCUMENT
+
+    assert DENY_ALL_DOCUMENT["Statement"]
+    assert all(
+        key["Status"] == "Inactive"
+        for key in iam.keys
+    )
+
+
+def test_pre_mutation_intended_policies_match_applied_policies():
+    responder, iam = make_responder()
+    captured = []
+
+    result = responder.execute(
+        make_alert(USER_ARN),
+        before_mutation=captured.append,
+    )
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+
+    intended = captured[0]["principals"][0][
+        "intended_policies"
+    ]
+
+    applied = result["rollback_state"]["principals"][0][
+        "applied_policies"
+    ]
+
+    assert intended == applied
+
+
+def test_pre_mutation_ledger_committed_before_first_write(
+    tmp_path, monkeypatch,
+):
+    from soar.execution_ledger import ExecutionLedger
+
+    responder, iam = make_responder()
+
+    directory = tmp_path / "ledger"
+    directory.mkdir(mode=0o700)
+
+    ledger = ExecutionLedger(
+        directory / "execution.sqlite3"
+    )
+    ledger.initialize()
+
+    alert = make_alert(
+        USER_ARN,
+        event_id="12345678-1234-4234-8234-123456789abc",
+    )
+
+    ledger.reserve(alert)
+
+    original_put = iam.put_user_policy
+    observed_states = []
+
+    def guarded_put(**kwargs):
+        restarted = ExecutionLedger(ledger.path)
+        record = restarted.inspect(alert["event_id"])
+
+        assert record["state"] == "EXECUTING"
+        assert record["rollback_snapshot"] is not None
+
+        assert record["rollback_snapshot"][
+            "principals"
+        ][0]["principal"]["arn"] == USER_ARN
+
+        observed_states.append(record["state"])
+
+        return original_put(**kwargs)
+
+    monkeypatch.setattr(
+        iam,
+        "put_user_policy",
+        guarded_put,
+    )
+
+    result = responder.execute(
+        alert,
+        before_mutation=lambda snapshot: (
+            ledger.begin_execution(alert, snapshot)
+        ),
+    )
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert observed_states == ["EXECUTING", "EXECUTING"]
+
+    ledger.finish(alert, result)
+
+    record = ledger.inspect(alert["event_id"])
+
+    assert record["state"] == "COMPLETED"
+    assert record["execution_result"] == result
+
+
+def test_pre_mutation_missing_ledger_blocks_all_writes(tmp_path):
+    from soar.execution_ledger import ExecutionLedger
+
+    responder, iam = make_responder()
+
+    directory = tmp_path / "ledger"
+    directory.mkdir(mode=0o700)
+
+    ledger = ExecutionLedger(
+        directory / "execution.sqlite3"
+    )
+    ledger.initialize()
+
+    alert = make_alert(
+        USER_ARN,
+        event_id="12345678-1234-4234-8234-123456789abc",
+    )
+
+    ledger.reserve(alert)
+    ledger.path.unlink()
+
+    with pytest.raises(
+        ResponderError,
+        match="pre_mutation_guard_failed_no_mutations",
+    ):
+        responder.execute(
+            alert,
+            before_mutation=lambda snapshot: (
+                ledger.begin_execution(alert, snapshot)
+            ),
+        )
+
+    assert iam.mutations == []
+    assert iam.policies == {}
+    assert not ledger.path.exists()
+
+
+def test_pre_mutation_callback_optional_for_existing_responder():
+    responder, iam = make_responder()
+
+    result = responder.execute(make_alert(USER_ARN))
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert result["mutations_performed"] is True
+    assert iam.mutations

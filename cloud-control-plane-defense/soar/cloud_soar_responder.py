@@ -752,6 +752,8 @@ class CloudSOARResponder:
         self,
         alert: Any,
         containment_time: datetime | None = None,
+        *,
+        before_mutation=None,
     ) -> dict[str, Any]:
         execution_started = time.perf_counter()
         # Resolve and validate everything before the first mutation.
@@ -812,6 +814,39 @@ class CloudSOARResponder:
                 },
             }],
         }
+
+        # Persist recovery evidence before the first AWS mutation.
+        # A persistence failure must propagate without entering containment.
+        if before_mutation is not None:
+            import copy
+
+            intended_state = copy.deepcopy(rollback_state)
+
+            for snapshot in intended_state["principals"]:
+                principal = snapshot["principal"]
+
+                if principal == intended_state["principals"][0]["principal"]:
+                    snapshot["intended_policies"] = {
+                        self.deny_policy_name: copy.deepcopy(
+                            DENY_ALL_DOCUMENT
+                        ),
+                        self.session_policy_name: copy.deepcopy(
+                            session_policy
+                        ),
+                    }
+                else:
+                    snapshot["intended_policies"] = {
+                        self.session_policy_name: copy.deepcopy(
+                            session_policy
+                        ),
+                    }
+
+            try:
+                before_mutation(intended_state)
+            except Exception as exc:
+                raise ResponderError(
+                    "pre_mutation_guard_failed_no_mutations"
+                ) from exc
 
         try:
             self._put_policy(target, self.deny_policy_name, DENY_ALL_DOCUMENT)

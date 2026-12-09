@@ -135,3 +135,69 @@ def test_responder_supports_every_actionable_detector_alert_type():
     non_actionable = {"role_assumption", "iam_account_creation", "cloud_firewall_ingress"}
     missing = emitted - non_actionable - SUPPORTED_DETECTIONS
     assert not missing, f"responder would skip detector alerts: {sorted(missing)}"
+
+
+def test_pre_mutation_callback_captures_every_chain_principal():
+    iam = ChainFakeIAM()
+    responder = make_responder(iam)
+    captured = []
+
+    def persist(snapshot):
+        assert iam.mutations == []
+        captured.append(snapshot)
+
+    result = responder.execute(
+        make_alert(),
+        before_mutation=persist,
+    )
+
+    assert result["status"] == "QUARANTINE_VERIFIED"
+    assert len(captured) == 1
+
+    principals = captured[0]["principals"]
+
+    assert len(principals) == 3
+
+    by_name = {
+        snapshot["principal"]["name"]: snapshot
+        for snapshot in principals
+    }
+
+    assert set(by_name) == {USER, DEV, CICD}
+
+    assert set(
+        by_name[USER]["intended_policies"]
+    ) == {
+        "CCPDQuarantineDenyAll",
+        "AWSRevokeOlderSessions",
+    }
+
+    for role in (DEV, CICD):
+        assert set(
+            by_name[role]["intended_policies"]
+        ) == {"AWSRevokeOlderSessions"}
+
+
+def test_pre_mutation_callback_failure_blocks_chain_mutations():
+    import pytest
+    from soar.cloud_soar_responder import ResponderError
+
+    iam = ChainFakeIAM()
+    responder = make_responder(iam)
+
+    def persist(snapshot):
+        raise OSError("simulated persistence failure")
+
+    with pytest.raises(
+        ResponderError,
+        match="pre_mutation_guard_failed_no_mutations",
+    ):
+        responder.execute(
+            make_alert(),
+            before_mutation=persist,
+        )
+
+    assert iam.mutations == []
+    assert iam.user_policies == {}
+    assert iam.role_policies == {}
+    assert iam.keys[0]["Status"] == "Active"
